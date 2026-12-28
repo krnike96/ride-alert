@@ -1,26 +1,42 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
+import { KeyRound, Plus, Search, Trash2 } from 'lucide-react';
 import { archiveDriver, listDrivers, resetDriverPin } from '../../services/driversApi';
-import { runRetention } from '../../services/fleetApi';
 import { parseApiError } from '../../lib/apiClient';
 import { EmptyState } from '../../components/EmptyState';
+import {
+  Banner,
+  ConfirmDialog,
+  Modal,
+  PageHeader,
+  Pagination,
+  Skeleton,
+  StatusBadge,
+} from '../../components/ui';
 import type { Driver } from '../../lib/types';
 
 export default function DriversList() {
   const [drivers, setDrivers] = useState<Driver[]>([]);
   const [page, setPage] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
+  const [totalElements, setTotalElements] = useState(0);
+  const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [archiveTarget, setArchiveTarget] = useState<Driver | null>(null);
+  const [archiving, setArchiving] = useState(false);
+  const [pinTarget, setPinTarget] = useState<Driver | null>(null);
+  const [newPin, setNewPin] = useState('');
+  const [resettingPin, setResettingPin] = useState(false);
 
   const fetchDrivers = useCallback(async () => {
-    setLoading(true);
     setError(null);
     try {
       const data = await listDrivers(page, 20);
       setDrivers(data.content);
-      setTotalPages(Math.max(1, data.totalPages));
+      setTotalPages(data.totalPages);
+      setTotalElements(data.totalElements);
     } catch (err) {
       setError(parseApiError(err).message);
     } finally {
@@ -29,106 +45,223 @@ export default function DriversList() {
   }, [page]);
 
   useEffect(() => {
-    void fetchDrivers();
+    const timer = window.setTimeout(() => {
+      void fetchDrivers();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [fetchDrivers]);
 
-  const handleRetention = async () => {
-    if (!window.confirm('Run data retention policy to remove old fatigue events?')) return;
+  const filtered = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    if (!needle) return drivers;
+    return drivers.filter(
+      (d) =>
+        d.name.toLowerCase().includes(needle) ||
+        d.employeeCode.toLowerCase().includes(needle) ||
+        d.defaultVehicleType.toLowerCase().includes(needle)
+    );
+  }, [drivers, query]);
+
+  const confirmArchive = async () => {
+    if (!archiveTarget) return;
+    setArchiving(true);
+    setError(null);
     try {
-      const res = await runRetention();
-      setMessage(`Retention complete: removed ${res.deletedEvents} events older than ${res.retentionDays} days.`);
+      await archiveDriver(archiveTarget.id);
+      setDrivers((prev) => prev.filter((d) => d.id !== archiveTarget.id));
+      setTotalElements((n) => Math.max(0, n - 1));
+      setMessage(`Archived ${archiveTarget.name} (${archiveTarget.employeeCode}). Historical safety records remain preserved.`);
+      setArchiveTarget(null);
     } catch (err) {
       setError(parseApiError(err).message);
+    } finally {
+      setArchiving(false);
     }
   };
 
-  const handleArchive = async (driver: Driver) => {
-    if (!window.confirm(`Archive driver ${driver.name} (${driver.employeeCode})? Historical trips & safety records will be preserved.`)) {
-      return;
-    }
+  const submitPinReset = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!pinTarget || newPin.trim().length < 4) return;
+    setResettingPin(true);
+    setError(null);
     try {
-      await archiveDriver(driver.id);
-      setDrivers((prev) => prev.filter((d) => d.id !== driver.id));
+      await resetDriverPin(pinTarget.id, newPin.trim());
+      setMessage(`PIN reset for ${pinTarget.name}. Active mobile sessions were revoked.`);
+      setPinTarget(null);
+      setNewPin('');
     } catch (err) {
       setError(parseApiError(err).message);
-    }
-  };
-
-  const handleResetPin = async (driver: Driver) => {
-    const newPin = window.prompt(`Enter a new temporary PIN (4-32 chars) for ${driver.name}:`);
-    if (!newPin) return;
-    try {
-      await resetDriverPin(driver.id, newPin.trim());
-      setMessage(`PIN reset for ${driver.name}. Active mobile sessions were revoked.`);
-    } catch (err) {
-      setError(parseApiError(err).message);
+    } finally {
+      setResettingPin(false);
     }
   };
 
   return (
-    <div className="main-content">
-      <div className="header">
-        <h1>Manage Drivers</h1>
-        <button type="button" onClick={() => void handleRetention()} className="action-btn" style={{ background: 'rgba(239,68,68,0.2)', color: 'var(--accent-coral)', border: '1px solid var(--accent-coral)' }}>
-          Run Retention Cleanup
-        </button>
-      </div>
+    <>
+      <PageHeader
+        title="Drivers"
+        subtitle="Manage driver profiles, PIN credentials, and active status."
+        actions={
+          <Link to="/add-driver" className="ra-btn ra-btn-primary">
+            <Plus size={15} aria-hidden="true" />
+            <span>Add driver</span>
+          </Link>
+        }
+      />
 
-      {message && <div style={{ padding: '12px', background: 'rgba(16,185,129,0.2)', color: 'var(--success-green)', borderRadius: '12px' }}>{message}</div>}
-      {error && <div className="error-message">{error}</div>}
+      {message && <Banner tone="healthy">{message}</Banner>}
+      {error && <Banner tone="critical">{error}</Banner>}
 
-      <div className="glass-panel">
-        {loading ? (
-          <EmptyState message="Loading drivers..." />
-        ) : drivers.length === 0 ? (
-          <EmptyState message="No active drivers found." />
+      <div className="ra-card-flush">
+        <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--border-default)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+          <div style={{ position: 'relative', width: '100%', maxWidth: '320px' }}>
+            <Search size={15} aria-hidden="true" style={{ position: 'absolute', left: '10px', top: '11px', color: 'var(--text-muted)' }} />
+            <input
+              className="ra-input"
+              placeholder="Filter current page by name or code..."
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              style={{ paddingLeft: '32px' }}
+              aria-label="Filter drivers"
+            />
+          </div>
+          <span className="mono" style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+            {totalElements} active driver{totalElements === 1 ? '' : 's'}
+          </span>
+        </div>
+
+        {loading && drivers.length === 0 ? (
+          <div style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <Skeleton height={44} />
+            <Skeleton height={44} />
+            <Skeleton height={44} />
+          </div>
+        ) : filtered.length === 0 ? (
+          <EmptyState
+            title="No drivers found"
+            message={query ? 'No drivers on this page matched your search.' : 'Register your first driver to begin monitoring.'}
+            action={!query ? <Link to="/add-driver" className="ra-btn ra-btn-primary ra-btn-sm">Add driver</Link> : undefined}
+          />
         ) : (
           <>
-            <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+            <div className="ra-table-wrap">
+              <table className="ra-table">
                 <thead>
-                  <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.1)' }}>
-                    <th style={{ padding: '12px 16px' }}>Name</th>
-                    <th style={{ padding: '12px 16px' }}>Employee Code</th>
-                    <th style={{ padding: '12px 16px' }}>Vehicle Type</th>
-                    <th style={{ padding: '12px 16px' }}>Contact</th>
-                    <th style={{ padding: '12px 16px' }}>Licence</th>
-                    <th style={{ padding: '12px 16px', textAlign: 'right' }}>Actions</th>
+                  <tr>
+                    <th>Driver</th>
+                    <th>Employee code</th>
+                    <th>Vehicle type</th>
+                    <th>Contact</th>
+                    <th>Licence</th>
+                    <th style={{ textAlign: 'right' }}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {drivers.map((driver) => (
-                    <tr key={driver.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
-                      <td style={{ padding: '16px', fontWeight: 600 }}>
-                        <Link to={`/drivers/${driver.id}`} style={{ color: 'var(--accent-cyan)', textDecoration: 'none' }}>
+                  {filtered.map((driver) => (
+                    <tr key={driver.id}>
+                      <td>
+                        <Link
+                          to={`/drivers/${driver.id}`}
+                          style={{ fontWeight: 600, color: 'var(--text-primary)', textDecoration: 'underline' }}
+                        >
                           {driver.name}
                         </Link>
                       </td>
-                      <td style={{ padding: '16px' }}>{driver.employeeCode}</td>
-                      <td style={{ padding: '16px' }}>{driver.defaultVehicleType}</td>
-                      <td style={{ padding: '16px' }}>{driver.personalContact ?? '-'}</td>
-                      <td style={{ padding: '16px' }}>{driver.hasLicence ? 'Yes' : 'No'}</td>
-                      <td style={{ padding: '16px', textAlign: 'right', display: 'flex', justifyContent: 'flex-end', gap: '12px' }}>
-                        <button type="button" onClick={() => void handleResetPin(driver)} style={{ background: 'transparent', color: 'var(--text-muted)', border: 'none', cursor: 'pointer', textDecoration: 'underline' }}>
-                          Reset PIN
-                        </button>
-                        <button type="button" onClick={() => void handleArchive(driver)} style={{ background: 'transparent', color: 'var(--accent-coral)', border: 'none', cursor: 'pointer', textDecoration: 'underline' }}>
-                          Archive
-                        </button>
+                      <td className="mono">{driver.employeeCode}</td>
+                      <td><StatusBadge tone="neutral">{driver.defaultVehicleType}</StatusBadge></td>
+                      <td className="mono" style={{ fontSize: '12px' }}>{driver.personalContact ?? 'Not set'}</td>
+                      <td>
+                        <StatusBadge tone={driver.hasLicence ? 'healthy' : 'amber'}>
+                          {driver.hasLicence ? 'Valid' : 'Missing'}
+                        </StatusBadge>
+                      </td>
+                      <td style={{ textAlign: 'right' }}>
+                        <div style={{ display: 'inline-flex', gap: '6px' }}>
+                          <button
+                            type="button"
+                            className="ra-btn ra-btn-sm"
+                            onClick={() => {
+                              setPinTarget(driver);
+                              setNewPin('');
+                            }}
+                          >
+                            <KeyRound size={13} aria-hidden="true" />
+                            <span>Reset PIN</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="ra-btn ra-btn-sm"
+                            style={{ color: 'var(--status-critical-text)' }}
+                            onClick={() => setArchiveTarget(driver)}
+                          >
+                            <Trash2 size={13} aria-hidden="true" />
+                            <span>Archive</span>
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '16px' }}>
-              <button type="button" disabled={page === 0} onClick={() => setPage((p) => p - 1)} className="action-btn">Previous</button>
-              <span style={{ alignSelf: 'center' }}>Page {page + 1} / {totalPages}</span>
-              <button type="button" disabled={page + 1 >= totalPages} onClick={() => setPage((p) => p + 1)} className="action-btn">Next</button>
-            </div>
+            <Pagination
+              page={page}
+              totalPages={totalPages}
+              totalElements={totalElements}
+              onPageChange={(next) => {
+                setLoading(true);
+                setPage(next);
+              }}
+            />
           </>
         )}
       </div>
-    </div>
+
+      <ConfirmDialog
+        open={archiveTarget !== null}
+        title="Archive driver"
+        description={
+          archiveTarget
+            ? `Archive ${archiveTarget.name} (${archiveTarget.employeeCode})? They will no longer be able to sign in, while historical trips and safety events remain preserved.`
+            : ''
+        }
+        confirmLabel="Archive driver"
+        danger
+        loading={archiving}
+        onConfirm={() => void confirmArchive()}
+        onCancel={() => setArchiveTarget(null)}
+      />
+
+      <Modal
+        open={pinTarget !== null}
+        title={`Reset PIN${pinTarget ? ` - ${pinTarget.name}` : ''}`}
+        onClose={() => setPinTarget(null)}
+      >
+        <form onSubmit={(e) => void submitPinReset(e)} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          <p style={{ margin: 0, fontSize: '13px', color: 'var(--text-secondary)' }}>
+            Setting a new PIN immediately revokes existing mobile sessions for this driver.
+          </p>
+          <div className="ra-field">
+            <label htmlFor="reset-pin-input" className="ra-label">New temporary PIN (4 to 32 characters)</label>
+            <input
+              id="reset-pin-input"
+              type="password"
+              minLength={4}
+              maxLength={32}
+              required
+              className="ra-input"
+              value={newPin}
+              onChange={(e) => setNewPin(e.target.value)}
+            />
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+            <button type="button" className="ra-btn" onClick={() => setPinTarget(null)}>Cancel</button>
+            <button type="submit" className="ra-btn ra-btn-primary" disabled={resettingPin}>
+              {resettingPin ? 'Updating...' : 'Update PIN'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+    </>
   );
 }

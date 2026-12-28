@@ -11,6 +11,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Sun,
+  Truck,
   UserPlus,
   Users,
   X,
@@ -21,6 +22,7 @@ import DriverOverview from './features/dashboard/DriverOverview';
 import DriversList from './features/dashboard/DriversList';
 import AddDriver from './features/dashboard/AddDriver';
 import EventsList from './features/dashboard/EventsList';
+import VehiclesPage from './features/dashboard/VehiclesPage';
 import AlertsQueue from './features/alerts/AlertsQueue';
 import Login from './features/auth/Login';
 import Signup from './features/auth/Signup';
@@ -38,6 +40,7 @@ const NAV_ITEMS = [
   { to: '/alerts', label: 'Alert Queue', icon: Bell },
   { to: '/events', label: 'Safety Events', icon: Activity },
   { to: '/drivers', label: 'Drivers', icon: Users },
+  { to: '/vehicles', label: 'Vehicles', icon: Truck },
   { to: '/add-driver', label: 'Add Driver', icon: UserPlus },
 ];
 
@@ -234,6 +237,7 @@ function AppRoutes({ theme, onToggleTheme }: { theme: ThemeMode; onToggleTheme: 
       <Route path="/drivers" element={<ProtectedRoute theme={theme} onToggleTheme={onToggleTheme}><DriversList /></ProtectedRoute>} />
       <Route path="/drivers/:driverId" element={<ProtectedRoute theme={theme} onToggleTheme={onToggleTheme}><DriverOverview /></ProtectedRoute>} />
       <Route path="/events" element={<ProtectedRoute theme={theme} onToggleTheme={onToggleTheme}><EventsList /></ProtectedRoute>} />
+      <Route path="/vehicles" element={<ProtectedRoute theme={theme} onToggleTheme={onToggleTheme}><VehiclesPage /></ProtectedRoute>} />
       <Route path="/add-driver" element={<ProtectedRoute theme={theme} onToggleTheme={onToggleTheme}><AddDriver /></ProtectedRoute>} />
     </Routes>
   );

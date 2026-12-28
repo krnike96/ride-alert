@@ -1,23 +1,38 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Eye, RefreshCw } from 'lucide-react';
 import { getFleetIncidents } from '../../services/fleetApi';
-import { dayRangeToUtcIso, getLocalDateString } from '../../lib/dateUtils';
+import { dayRangeToUtcIso, getBrowserZoneId, getLocalDateString } from '../../lib/dateUtils';
 import { parseApiError } from '../../lib/apiClient';
 import { EmptyState } from '../../components/EmptyState';
 import { NavigateButton } from '../../components/NavigateButton';
+import {
+  Banner,
+  Drawer,
+  FreshnessLabel,
+  PageHeader,
+  Pagination,
+  SeverityBadge,
+  Skeleton,
+  StatusBadge,
+} from '../../components/ui';
 import type { FatigueLevel, Incident } from '../../lib/types';
 
 export default function EventsList() {
   const today = getLocalDateString();
+  const zoneId = getBrowserZoneId();
   const [selectedDate, setSelectedDate] = useState(today);
   const [severity, setSeverity] = useState<'' | FatigueLevel>('');
   const [page, setPage] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
+  const [totalElements, setTotalElements] = useState(0);
   const [events, setEvents] = useState<Incident[]>([]);
+  const [selectedEvent, setSelectedEvent] = useState<Incident | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
 
   const fetchEvents = useCallback(async () => {
-    setLoading(true);
     setError(null);
     try {
       const { from, to } = dayRangeToUtcIso(selectedDate);
@@ -29,7 +44,9 @@ export default function EventsList() {
         size: 20,
       });
       setEvents(data.content);
-      setTotalPages(Math.max(1, data.totalPages));
+      setTotalPages(data.totalPages);
+      setTotalElements(data.totalElements);
+      setLastUpdated(new Date());
     } catch (err) {
       setError(parseApiError(err).message);
     } finally {
@@ -38,68 +55,198 @@ export default function EventsList() {
   }, [selectedDate, severity, page]);
 
   useEffect(() => {
-    void fetchEvents();
+    const timer = window.setTimeout(() => {
+      void fetchEvents();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [fetchEvents]);
 
   return (
-    <div className="main-content">
-      <div className="header">
-        <h1>Fatigue Event Log</h1>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-          <select value={severity} onChange={(e) => { setPage(0); setSeverity(e.target.value as '' | FatigueLevel); }} className="glass-input">
-            <option value="">All Severities</option>
-            <option value="WARNING">Warning</option>
-            <option value="CRITICAL">Critical</option>
-          </select>
-          <input type="date" value={selectedDate} onChange={(e) => { setPage(0); setSelectedDate(e.target.value); }} max={today} className="glass-input" />
-        </div>
-      </div>
+    <>
+      <PageHeader
+        title="Safety events"
+        subtitle={`Warning and critical fatigue events for ${selectedDate} (${zoneId}).`}
+        actions={
+          <>
+            <FreshnessLabel lastUpdated={lastUpdated} />
+            <Link to="/alerts" className="ra-btn ra-btn-sm">
+              Open alert queue
+            </Link>
+            <select
+              aria-label="Filter by severity"
+              value={severity}
+              onChange={(e) => {
+                setLoading(true);
+                setPage(0);
+                setSeverity(e.target.value as '' | FatigueLevel);
+              }}
+              className="ra-select"
+              style={{ width: 'auto', minHeight: '34px' }}
+            >
+              <option value="">All severities</option>
+              <option value="CRITICAL">Critical</option>
+              <option value="WARNING">Warning</option>
+            </select>
+            <input
+              type="date"
+              aria-label="Select date"
+              value={selectedDate}
+              max={today}
+              onChange={(e) => {
+                setLoading(true);
+                setPage(0);
+                setSelectedDate(e.target.value);
+              }}
+              className="ra-input"
+              style={{ width: 'auto', minHeight: '34px' }}
+            />
+            <button type="button" className="ra-btn ra-btn-sm" onClick={() => void fetchEvents()}>
+              <RefreshCw size={14} aria-hidden="true" />
+              <span>Refresh</span>
+            </button>
+          </>
+        }
+      />
 
-      {error && <div className="error-message">{error}</div>}
+      {error && <Banner tone="critical">{error}</Banner>}
 
-      <div className="glass-panel">
-        {loading ? (
-          <EmptyState message="Loading events..." />
+      <div className="ra-card-flush">
+        {loading && events.length === 0 ? (
+          <div style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <Skeleton height={44} />
+            <Skeleton height={44} />
+            <Skeleton height={44} />
+          </div>
         ) : events.length === 0 ? (
-          <EmptyState message="No fatigue alerts found for the selected filters." />
+          <EmptyState
+            title="No safety events"
+            message="No warning or critical fatigue events matched the selected date and severity filter."
+          />
         ) : (
           <>
-            <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+            <div className="ra-table-wrap">
+              <table className="ra-table">
                 <thead>
-                  <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.1)' }}>
-                    <th style={{ padding: '12px 16px' }}>Time</th>
-                    <th style={{ padding: '12px 16px' }}>Driver</th>
-                    <th style={{ padding: '12px 16px' }}>Severity</th>
-                    <th style={{ padding: '12px 16px' }}>Signal / Light</th>
-                    <th style={{ padding: '12px 16px' }}>Navigation</th>
+                  <tr>
+                    <th>Time</th>
+                    <th>Severity</th>
+                    <th>Driver</th>
+                    <th>Signal</th>
+                    <th>Light</th>
+                    <th>Location</th>
+                    <th style={{ textAlign: 'right' }}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
                   {events.map((event) => (
-                    <tr key={event.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
-                      <td style={{ padding: '16px' }}>{new Date(event.eventTimestamp).toLocaleString()}</td>
-                      <td style={{ padding: '16px' }}>
-                        {event.driverName} {event.employeeCode ? `(${event.employeeCode})` : ''}
+                    <tr key={event.id}>
+                      <td className="mono">{new Date(event.eventTimestamp).toLocaleString()}</td>
+                      <td><SeverityBadge level={event.fatigueLevel} /></td>
+                      <td>
+                        <div style={{ fontWeight: 600 }}>{event.driverName}</div>
+                        {event.employeeCode && (
+                          <div className="mono" style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                            {event.employeeCode}
+                          </div>
+                        )}
                       </td>
-                      <td style={{ padding: '16px' }}>{event.fatigueLevel}</td>
-                      <td style={{ padding: '16px' }}>{event.primarySignal} / {event.lightCondition}</td>
-                      <td style={{ padding: '16px' }}>
-                        <NavigateButton latitude={event.latitude} longitude={event.longitude} label="Maps" />
+                      <td><StatusBadge tone="neutral">{event.primarySignal}</StatusBadge></td>
+                      <td>
+                        <StatusBadge tone={event.lightCondition === 'LOW' ? 'amber' : 'neutral'}>
+                          {event.lightCondition}
+                        </StatusBadge>
+                      </td>
+                      <td className="mono" style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
+                        {event.latitude !== null && event.longitude !== null
+                          ? `${event.latitude.toFixed(4)}, ${event.longitude.toFixed(4)}`
+                          : 'Unavailable'}
+                      </td>
+                      <td style={{ textAlign: 'right' }}>
+                        <div style={{ display: 'inline-flex', gap: '6px', alignItems: 'center' }}>
+                          <NavigateButton latitude={event.latitude} longitude={event.longitude} />
+                          <button
+                            type="button"
+                            className="ra-btn ra-btn-sm"
+                            onClick={() => setSelectedEvent(event)}
+                          >
+                            <Eye size={14} aria-hidden="true" />
+                            <span>Details</span>
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '16px' }}>
-              <button type="button" disabled={page === 0} onClick={() => setPage((p) => p - 1)} className="action-btn">Previous</button>
-              <span style={{ alignSelf: 'center' }}>Page {page + 1} / {totalPages}</span>
-              <button type="button" disabled={page + 1 >= totalPages} onClick={() => setPage((p) => p + 1)} className="action-btn">Next</button>
-            </div>
+            <Pagination
+              page={page}
+              totalPages={totalPages}
+              totalElements={totalElements}
+              onPageChange={(next) => {
+                setLoading(true);
+                setPage(next);
+              }}
+            />
           </>
         )}
       </div>
-    </div>
+
+      <Drawer
+        open={selectedEvent !== null}
+        title="Safety event details"
+        onClose={() => setSelectedEvent(null)}
+      >
+        {selectedEvent && (
+          <>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <SeverityBadge level={selectedEvent.fatigueLevel} />
+              <StatusBadge tone="neutral">{selectedEvent.primarySignal}</StatusBadge>
+              <StatusBadge tone={selectedEvent.lightCondition === 'LOW' ? 'amber' : 'neutral'}>
+                {selectedEvent.lightCondition} light
+              </StatusBadge>
+            </div>
+
+            <dl style={{ margin: 0, display: 'grid', gridTemplateColumns: '130px 1fr', gap: '10px 12px', fontSize: '13px' }}>
+              <dt style={{ color: 'var(--text-muted)' }}>Driver</dt>
+              <dd style={{ margin: 0, fontWeight: 600 }}>
+                {selectedEvent.driverId ? (
+                  <Link to={`/drivers/${selectedEvent.driverId}`} style={{ textDecoration: 'underline' }}>
+                    {selectedEvent.driverName}
+                  </Link>
+                ) : (
+                  selectedEvent.driverName
+                )}
+              </dd>
+
+              <dt style={{ color: 'var(--text-muted)' }}>Employee code</dt>
+              <dd className="mono" style={{ margin: 0 }}>{selectedEvent.employeeCode ?? 'Not recorded'}</dd>
+
+              <dt style={{ color: 'var(--text-muted)' }}>Occurred at</dt>
+              <dd className="mono" style={{ margin: 0 }}>{new Date(selectedEvent.eventTimestamp).toLocaleString()}</dd>
+
+              <dt style={{ color: 'var(--text-muted)' }}>Trip ID</dt>
+              <dd className="mono" style={{ margin: 0, wordBreak: 'break-all' }}>{selectedEvent.tripId}</dd>
+
+              <dt style={{ color: 'var(--text-muted)' }}>Coordinates</dt>
+              <dd className="mono" style={{ margin: 0 }}>
+                {selectedEvent.latitude !== null && selectedEvent.longitude !== null
+                  ? `${selectedEvent.latitude.toFixed(5)}, ${selectedEvent.longitude.toFixed(5)}`
+                  : 'No GPS coordinate recorded'}
+              </dd>
+            </dl>
+
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', paddingTop: '12px', borderTop: '1px solid var(--border-default)' }}>
+              <NavigateButton latitude={selectedEvent.latitude} longitude={selectedEvent.longitude} label="Open in Google Maps" />
+              {selectedEvent.fatigueLevel === 'CRITICAL' && (
+                <Link to="/alerts" className="ra-btn ra-btn-sm ra-btn-primary">
+                  Open alert queue
+                </Link>
+              )}
+            </div>
+          </>
+        )}
+      </Drawer>
+    </>
   );
 }
