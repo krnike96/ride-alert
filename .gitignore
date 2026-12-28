@@ -33,8 +33,10 @@ pnpm-debug.log*
 # 4. Build Outputs & Bundles
 dist/
 build/
+target/
 */dist/
 */build/
+*/target/
 .cache/
 .parcel-cache/
 .turbo/
