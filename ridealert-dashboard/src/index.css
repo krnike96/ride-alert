@@ -97,6 +97,11 @@ textarea {
 .app-sidebar {
   width: var(--sidebar-width);
   flex-shrink: 0;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
   background: var(--bg-sidebar);
   color: var(--text-sidebar);
   border-right: 1px solid var(--border-sidebar);
@@ -139,6 +144,8 @@ textarea {
   flex-direction: column;
   gap: 2px;
   flex: 1;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .app-nav-link {
@@ -180,6 +187,7 @@ textarea {
 }
 
 .app-sidebar-footer {
+  flex-shrink: 0;
   border-top: 1px solid var(--border-sidebar);
   padding-top: var(--space-3);
   display: flex;
@@ -907,6 +915,7 @@ a.ra-kpi-card:hover {
     top: 0;
     left: 0;
     bottom: 0;
+    height: auto;
     width: var(--sidebar-width);
     transform: translateX(-100%);
   }
