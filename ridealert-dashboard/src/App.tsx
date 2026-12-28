@@ -5,6 +5,7 @@ import {
   Bell,
   LayoutDashboard,
   LogOut,
+  MapPin,
   Menu,
   Moon,
   PanelLeftClose,
@@ -15,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import DashboardOverview from './features/dashboard/DashboardOverview';
+import LiveIncidentsPage from './features/dashboard/LiveIncidentsPage';
 import DriverOverview from './features/dashboard/DriverOverview';
 import DriversList from './features/dashboard/DriversList';
 import AddDriver from './features/dashboard/AddDriver';
@@ -32,6 +34,7 @@ type ThemeMode = 'light' | 'dark';
 
 const NAV_ITEMS = [
   { to: '/', label: 'Overview', icon: LayoutDashboard },
+  { to: '/live', label: 'Live Incidents', icon: MapPin },
   { to: '/alerts', label: 'Alert Queue', icon: Bell },
   { to: '/events', label: 'Safety Events', icon: Activity },
   { to: '/drivers', label: 'Drivers', icon: Users },
@@ -226,6 +229,7 @@ function AppRoutes({ theme, onToggleTheme }: { theme: ThemeMode; onToggleTheme: 
       <Route path="/login" element={session ? <Navigate to="/" replace /> : <Login />} />
       <Route path="/signup" element={session ? <Navigate to="/" replace /> : <Signup />} />
       <Route path="/" element={<ProtectedRoute theme={theme} onToggleTheme={onToggleTheme}><DashboardOverview /></ProtectedRoute>} />
+      <Route path="/live" element={<ProtectedRoute theme={theme} onToggleTheme={onToggleTheme}><LiveIncidentsPage /></ProtectedRoute>} />
       <Route path="/alerts" element={<ProtectedRoute theme={theme} onToggleTheme={onToggleTheme}><AlertsQueue /></ProtectedRoute>} />
       <Route path="/drivers" element={<ProtectedRoute theme={theme} onToggleTheme={onToggleTheme}><DriversList /></ProtectedRoute>} />
       <Route path="/drivers/:driverId" element={<ProtectedRoute theme={theme} onToggleTheme={onToggleTheme}><DriverOverview /></ProtectedRoute>} />
