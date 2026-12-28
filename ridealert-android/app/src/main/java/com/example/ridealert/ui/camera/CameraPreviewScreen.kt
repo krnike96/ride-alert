@@ -230,10 +230,13 @@ fun CameraPreviewScreen(@Suppress("UNUSED_PARAMETER") driverId: String) {
         context.startActivity(intent)
     }
 
+    var attachedSurfaceProvider by remember { mutableStateOf<androidx.camera.core.Preview.SurfaceProvider?>(null) }
+
     DisposableEffect(Unit) {
         onDispose {
-            // Detach visual preview ONLY. Service keeps running CameraX ImageAnalysis.
-            FatigueMonitoringService.detachPreview()
+            // Detach only this view's surface provider so service keeps running CameraX ImageAnalysis.
+            FatigueMonitoringService.detachPreview(attachedSurfaceProvider)
+            attachedSurfaceProvider = null
         }
     }
 
@@ -250,12 +253,12 @@ fun CameraPreviewScreen(@Suppress("UNUSED_PARAMETER") driverId: String) {
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.MATCH_PARENT
                         )
+                        // COMPATIBLE (TextureView) avoids black SurfaceView z-order issues inside Compose overlays.
+                        implementationMode = PreviewView.ImplementationMode.COMPATIBLE
                         scaleType = PreviewView.ScaleType.FILL_CENTER
+                        attachedSurfaceProvider = surfaceProvider
                         FatigueMonitoringService.attachPreview(surfaceProvider)
                     }
-                },
-                update = { previewView ->
-                    FatigueMonitoringService.attachPreview(previewView.surfaceProvider)
                 }
             )
 

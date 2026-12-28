@@ -274,6 +274,15 @@ class FatigueMonitoringService : LifecycleService() {
         }
     }
 
+    private fun clearPreviewSurfaceIfCurrent(surfaceProvider: Preview.SurfaceProvider?) {
+        if (surfaceProvider == null || pendingSurfaceProvider === surfaceProvider) {
+            pendingSurfaceProvider = null
+            ContextCompat.getMainExecutor(this).execute {
+                previewUseCase?.setSurfaceProvider(null)
+            }
+        }
+    }
+
     private fun onFaceSample(sample: FaceSample) {
         if (!_state.value.isMonitoring) return
         val signal = eyeAnalyzer.analyze(sample)
@@ -422,8 +431,8 @@ class FatigueMonitoringService : LifecycleService() {
             activeInstance?.setPreviewSurface(surfaceProvider)
         }
 
-        fun detachPreview() {
-            activeInstance?.setPreviewSurface(null)
+        fun detachPreview(surfaceProvider: Preview.SurfaceProvider? = null) {
+            activeInstance?.clearPreviewSurfaceIfCurrent(surfaceProvider)
         }
 
         fun start(context: Context) {

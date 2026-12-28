@@ -107,11 +107,10 @@ fun MainScreen(
             }
         ) { paddingValues ->
             Box(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
-                if (isDriving) {
+                if (isDriving || selectedTab == 0) {
                     CameraPreviewScreen(driverId = driverId)
                 } else {
                     when (selectedTab) {
-                        0 -> CameraPreviewScreen(driverId = driverId)
                         1 -> ActivityScreen()
                         2 -> ProfileScreen(onLogout = onLogout)
                     }
