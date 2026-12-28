@@ -11,7 +11,6 @@ import Signup from './features/auth/Signup';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { RealtimeProvider, useRealtime } from './contexts/RealtimeContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { NeatGradient } from '@firecms/neat';
 import './index.css';
 
 const Icons = {
@@ -147,26 +146,7 @@ function AppRoutes({ theme, toggleTheme }) {
 }
 
 function App() {
-  const [theme, setTheme] = React.useState(localStorage.getItem('dashboardTheme') || 'dark');
-
-  React.useEffect(() => {
-    const gradient = new NeatGradient({
-      ref: document.getElementById('gradient'),
-      colors: [
-        { color: '#167CB3', enabled: true },
-        { color: '#CB9854', enabled: true },
-        { color: '#CE96CE', enabled: true },
-        { color: '#E0115F', enabled: true },
-      ],
-      speed: 2.5,
-      resolution: 0.4,
-      backgroundColor: '#A1A4B7',
-      backgroundAlpha: 1,
-    });
-    return () => {
-      if (gradient.destroy) gradient.destroy();
-    };
-  }, []);
+  const [theme, setTheme] = React.useState(localStorage.getItem('dashboardTheme') || 'light');
 
   React.useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -176,16 +156,13 @@ function App() {
   const toggleTheme = () => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
 
   return (
-    <>
-      <canvas id="gradient" style={{ position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh', zIndex: -1, pointerEvents: 'none' }}></canvas>
-      <AuthProvider>
-        <RealtimeProvider>
-          <BrowserRouter>
-            <AppRoutes theme={theme} toggleTheme={toggleTheme} />
-          </BrowserRouter>
-        </RealtimeProvider>
-      </AuthProvider>
-    </>
+    <AuthProvider>
+      <RealtimeProvider>
+        <BrowserRouter>
+          <AppRoutes theme={theme} toggleTheme={toggleTheme} />
+        </BrowserRouter>
+      </RealtimeProvider>
+    </AuthProvider>
   );
 }
 

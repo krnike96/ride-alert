@@ -12,10 +12,13 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@firecms/neat": "^1.0.2",
+    "@fontsource/ibm-plex-mono": "^6.0.1",
+    "@fontsource/inter": "^6.0.1",
+    "@fontsource/manrope": "^6.0.0",
     "@stomp/stompjs": "^7.5.0",
     "axios": "^1.20.0",
     "leaflet": "^1.9.4",
+    "lucide-react": "^1.96.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "react-leaflet": "^5.0.0",

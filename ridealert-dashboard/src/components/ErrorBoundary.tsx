@@ -14,10 +14,14 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
   render() {
     if (this.state.hasError) {
       return (
-        <div className="glass-panel" style={{ margin: '2rem', textAlign: 'center' }}>
-          <h2>Something went wrong rendering this view.</h2>
+        <div className="ra-card" style={{ margin: '24px', textAlign: 'center' }}>
+          <h2 style={{ marginBottom: '8px' }}>Unable to render this view</h2>
+          <p style={{ color: 'var(--text-secondary)', margin: '0 0 16px 0' }}>
+            An unexpected display error occurred. Try reloading this section.
+          </p>
           <button
-            className="action-btn primary"
+            type="button"
+            className="ra-btn ra-btn-primary"
             onClick={() => this.setState({ hasError: false })}
           >
             Try Again
