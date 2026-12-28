@@ -81,6 +81,7 @@ public class SecurityConfig {
                         auth.requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll();
                     }
                     auth.requestMatchers("/api/v1/drivers/me/**", "/api/v1/trips/**").hasRole("DRIVER");
+                    auth.requestMatchers("/api/v1/vehicles/**").hasAnyRole("ADMIN", "OPERATOR", "DRIVER");
                     auth.requestMatchers("/api/v1/fleet/**", "/api/v1/alerts/**", "/api/v1/drivers/**")
                             .hasAnyRole("ADMIN", "OPERATOR");
                     auth.anyRequest().authenticated();
