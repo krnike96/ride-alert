@@ -17,7 +17,7 @@ camerax = "1.4.0"
 mlkitFace = "16.1.6"
 retrofit = "2.11.0"
 okhttp = "4.12.0"
-room = "2.6.1"
+room = "2.8.5"
 workmanager = "2.10.0"
 playServicesLocation = "21.3.0"
 
@@ -70,4 +70,4 @@ androidx-work-runtime-ktx = { module = "androidx.work:work-runtime-ktx", version
 android-application = { id = "com.android.application", version.ref = "androidGradlePlugin" }
 compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
-ksp = { id = "com.google.devtools.ksp", version = "2.1.0-1.0.29" }
+ksp = { id = "com.google.devtools.ksp", version = "2.3.16" }

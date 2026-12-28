@@ -2,69 +2,139 @@ package com.example.ridealert.data.worker
 
 import android.content.Context
 import android.util.Log
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
 import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.example.ridealert.BuildConfig
 import com.example.ridealert.data.ApiClient
+import com.example.ridealert.data.BatchFatigueEventRequest
+import com.example.ridealert.data.EndTripRequest
 import com.example.ridealert.data.FatigueEventRequest
+import com.example.ridealert.data.TripCreateRequest
 import com.example.ridealert.data.local.AppDatabase
+import com.example.ridealert.data.local.SessionManager
+import com.example.ridealert.data.local.TripEntity
+import java.util.concurrent.TimeUnit
 
+/**
+ * Offline-first sync pipeline:
+ * 1) Push pending trip starts (idempotent via clientTripId)
+ * 2) Batch-upload pending fatigue events per trip (idempotent via clientEventId, writes server SyncLog)
+ * 3) Push pending trip ends
+ */
 class FatigueSyncWorker(
     appContext: Context,
     workerParams: WorkerParameters
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
-        val database = AppDatabase.getDatabase(applicationContext)
-        val dao = database.fatigueEventDao()
+        val sessionManager = SessionManager(applicationContext)
+        val token = sessionManager.getAuthToken() ?: return Result.retry()
+        val bearer = "Bearer $token"
+        val api = ApiClient.get(applicationContext)
+        val db = AppDatabase.getDatabase(applicationContext)
+        val tripDao = db.tripDao()
+        val eventDao = db.fatigueEventDao()
+        val deviceId = sessionManager.getOrCreateDeviceIdentifier()
+        var hadFailure = false
 
-        val unsyncedEvents = dao.getAllEvents()
-        if (unsyncedEvents.isEmpty()) {
-            return Result.success()
-        }
-
-        val sessionManager = com.example.ridealert.data.local.SessionManager(applicationContext)
-        val token = sessionManager.getAuthToken()
-        if (token.isNullOrEmpty()) {
-            Log.e("FatigueSyncWorker", "No auth token available, delaying sync")
-            return Result.retry()
-        }
-        val bearerToken = "Bearer $token"
-
-        return try {
-            val successfulIds = mutableListOf<Int>()
-            for (event in unsyncedEvents) {
-                val request = FatigueEventRequest(
-                    timestamp = event.timestamp,
-                    fatigueLevel = event.fatigueLevel,
-                    primarySignal = event.primarySignal,
-                    eyeClosureScore = event.eyeClosureScore,
-                    latitude = event.latitude,
-                    longitude = event.longitude
+        // 1. Sync pending trip creates
+        for (trip in tripDao.getPendingCreates()) {
+            try {
+                val created = api.startTrip(
+                    bearer,
+                    TripCreateRequest(
+                        clientTripId = trip.clientTripId,
+                        deviceIdentifier = trip.deviceIdentifier,
+                        startTimestamp = trip.startTimestampIso
+                    )
                 )
-                
+                val nextStatus = if (trip.status == TripEntity.STATUS_COMPLETED) {
+                    TripEntity.SYNC_PENDING_END
+                } else {
+                    TripEntity.SYNC_SYNCED
+                }
+                tripDao.markCreated(trip.clientTripId, created.id, nextStatus)
+            } catch (e: Exception) {
+                hadFailure = true
+                if (BuildConfig.DEBUG) Log.w("FatigueSyncWorker", "Trip create sync failed", e)
+            }
+        }
+
+        // 2. Batch-sync pending fatigue events grouped by trip
+        val pendingByTrip = eventDao.getPendingEvents().groupBy { it.clientTripId }
+        for ((clientTripId, events) in pendingByTrip) {
+            val serverTripId = tripDao.findById(clientTripId)?.serverTripId
+            if (serverTripId == null) {
+                hadFailure = true
+                continue
+            }
+            for (chunk in events.chunked(200)) {
                 try {
-                    ApiClient.instance.reportFatigueEvent(event.tripId, bearerToken, request)
-                    successfulIds.add(event.id)
+                    val req = BatchFatigueEventRequest(
+                        deviceIdentifier = deviceId,
+                        events = chunk.map {
+                            FatigueEventRequest(
+                                clientEventId = it.clientEventId,
+                                eventTimestamp = it.eventTimestampIso,
+                                fatigueLevel = it.fatigueLevel,
+                                primarySignal = it.primarySignal,
+                                lightCondition = it.lightCondition,
+                                eyeClosureScore = it.eyeClosureScore,
+                                driftScore = it.driftScore,
+                                latitude = it.latitude,
+                                longitude = it.longitude
+                            )
+                        }
+                    )
+                    api.reportFatigueEventsBatch(serverTripId, bearer, req)
+                    eventDao.markSynced(chunk.map { it.clientEventId })
                 } catch (e: Exception) {
-                    Log.e("FatigueSyncWorker", "Failed to sync event ${event.id}", e)
-                    // Continue trying others, but don't add to successful list
+                    hadFailure = true
+                    if (BuildConfig.DEBUG) Log.w("FatigueSyncWorker", "Batch event sync failed", e)
                 }
             }
+        }
 
-            if (successfulIds.isNotEmpty()) {
-                dao.deleteEvents(successfulIds)
-                Log.d("FatigueSyncWorker", "Successfully synced ${successfulIds.size} events")
+        // 3. Sync pending trip ends
+        for (trip in tripDao.getPendingEnds()) {
+            val serverTripId = trip.serverTripId ?: continue
+            val endIso = trip.endTimestampIso ?: continue
+            try {
+                api.endTrip(serverTripId, bearer, EndTripRequest(endIso))
+                tripDao.markSynced(trip.clientTripId)
+            } catch (e: Exception) {
+                hadFailure = true
+                if (BuildConfig.DEBUG) Log.w("FatigueSyncWorker", "Trip end sync failed", e)
             }
+        }
 
-            // If we synced some but not all, return retry so it runs again later
-            if (successfulIds.size < unsyncedEvents.size) {
-                Result.retry()
-            } else {
-                Result.success()
-            }
-        } catch (e: Exception) {
-            Log.e("FatigueSyncWorker", "Worker failed completely", e)
-            Result.retry()
+        return if (hadFailure) Result.retry() else Result.success()
+    }
+
+    companion object {
+        private const val UNIQUE_WORK_NAME = "ridealert-offline-sync"
+
+        fun enqueue(context: Context) {
+            val request = OneTimeWorkRequestBuilder<FatigueSyncWorker>()
+                .setConstraints(
+                    Constraints.Builder()
+                        .setRequiredNetworkType(NetworkType.CONNECTED)
+                        .build()
+                )
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.SECONDS)
+                .build()
+
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                UNIQUE_WORK_NAME,
+                ExistingWorkPolicy.REPLACE,
+                request
+            )
         }
     }
 }
