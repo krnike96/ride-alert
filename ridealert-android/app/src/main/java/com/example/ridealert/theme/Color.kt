@@ -70,17 +70,3 @@ val NeutralTextLight = Color(0xFF45534F)
 val NeutralBgDark = Color(0xFF22313A)
 val NeutralBorderDark = Color(0xFF3A4D57)
 val NeutralTextDark = Color(0xFFC7D1CD)
-
-// Temporary compatibility aliases mapped to new tokens (removed in Stage A2)
-@Deprecated("Use SignalAmber or DeepSlate tokens instead.")
-val BrandCyan = Slate700
-@Deprecated("Use AlertRed instead.")
-val BrandMagenta = AlertRed
-@Deprecated("Use SignalAmber instead.")
-val BrandGold = SignalAmber
-@Deprecated("Use LightSurface or DarkSurface instead.")
-val GlassSurfaceLight = PureWhite
-@Deprecated("Use DarkSurface instead.")
-val GlassSurfaceDark = DeepSlate
-@Deprecated("Use LightBorder or DarkBorder instead.")
-val GlassBorder = DarkBorder
