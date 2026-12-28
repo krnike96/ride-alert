@@ -1,0 +1,8 @@
+app:
+  jwt:
+    # Deterministic test-only 256-bit Base64 secret (never used outside unit/integration tests)
+    secret: dGVzdC1vbmx5LXJpZGVhbGVydC1zZWNyZXQta2V5LTMzYnl0ZXM=
+  cors:
+    allowed-origins:
+      - http://localhost:5173
+  open-api-enabled: true

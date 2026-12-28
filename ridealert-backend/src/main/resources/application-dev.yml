@@ -1,0 +1,19 @@
+spring:
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/ridealert}
+    username: ${DATABASE_USERNAME:ridealert}
+    password: ${DATABASE_PASSWORD:ridealert_dev_only}
+
+management:
+  endpoint:
+    health:
+      show-details: when_authorized
+
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
+
+app:
+  open-api-enabled: true
