@@ -1,0 +1,178 @@
+import { useState, type FormEvent } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { Eye, EyeOff, ShieldAlert } from 'lucide-react';
+import { useAuth } from '../../contexts/AuthContext';
+import { parseApiError } from '../../lib/apiClient';
+import { getBrowserZoneId } from '../../lib/dateUtils';
+import { Banner } from '../../components/ui';
+import type { ApiFieldError } from '../../lib/types';
+
+export default function Signup() {
+  const [companyName, setCompanyName] = useState('');
+  const [username, setUsername] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [error, setError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<ApiFieldError[]>([]);
+  const [loading, setLoading] = useState(false);
+  const { signup } = useAuth();
+  const navigate = useNavigate();
+
+  const getFieldError = (field: string) => fieldErrors.find((fe) => fe.field === field)?.message;
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setFieldErrors([]);
+    setLoading(true);
+    try {
+      await signup({ companyName, username, email, password, timezone: getBrowserZoneId() });
+      navigate('/');
+    } catch (err) {
+      const apiErr = parseApiError(err);
+      setError(apiErr.message);
+      setFieldErrors(apiErr.fieldErrors);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="ra-auth-shell">
+      <aside className="ra-auth-aside">
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <img src="/assets/logo/logo-symbol.svg" alt="RideAlert" width={36} height={36} />
+          <span style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: '20px' }}>
+            RideAlert
+          </span>
+        </div>
+
+        <div style={{ maxWidth: '420px' }}>
+          <h2 style={{ color: '#F3F5F2', fontSize: '28px', lineHeight: 1.2, marginBottom: '12px' }}>
+            Create your company workspace
+          </h2>
+          <p style={{ color: '#B7C4BF', margin: 0, fontSize: '15px', lineHeight: 1.6 }}>
+            Register your organization to onboard drivers, issue secure PIN credentials, track safety incidents, and manage alert acknowledgements.
+          </p>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#98A8A3', fontSize: '12px' }}>
+          <ShieldAlert size={15} aria-hidden="true" />
+          <span>Strict multi-tenant isolation enforced at database and API layers.</span>
+        </div>
+      </aside>
+
+      <main className="ra-auth-main">
+        <div className="ra-card ra-auth-card" style={{ padding: '32px' }}>
+          <div style={{ marginBottom: '24px' }}>
+            <h1 style={{ fontSize: '24px', marginBottom: '6px' }}>Register fleet</h1>
+            <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '14px' }}>
+              Set up the primary administrator account for your fleet.
+            </p>
+          </div>
+
+          <form onSubmit={(e) => void handleSubmit(e)} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            {error && <Banner tone="critical">{error}</Banner>}
+
+            <div className="ra-field">
+              <label htmlFor="companyName" className="ra-label">
+                Company name
+              </label>
+              <input
+                id="companyName"
+                type="text"
+                value={companyName}
+                onChange={(e) => setCompanyName(e.target.value)}
+                required
+                className="ra-input"
+                placeholder="Acme Logistics"
+              />
+              {getFieldError('companyName') && <span className="ra-field-error">{getFieldError('companyName')}</span>}
+            </div>
+
+            <div className="ra-field">
+              <label htmlFor="username" className="ra-label">
+                Admin username
+              </label>
+              <input
+                id="username"
+                type="text"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                required
+                autoComplete="username"
+                className="ra-input"
+                placeholder="admin_acme"
+              />
+              {getFieldError('username') && <span className="ra-field-error">{getFieldError('username')}</span>}
+            </div>
+
+            <div className="ra-field">
+              <label htmlFor="email" className="ra-label">
+                Admin email
+              </label>
+              <input
+                id="email"
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+                autoComplete="email"
+                className="ra-input"
+                placeholder="admin@company.com"
+              />
+              {getFieldError('email') && <span className="ra-field-error">{getFieldError('email')}</span>}
+            </div>
+
+            <div className="ra-field">
+              <label htmlFor="password" className="ra-label">
+                Password (minimum 8 characters)
+              </label>
+              <div style={{ position: 'relative' }}>
+                <input
+                  id="password"
+                  type={showPassword ? 'text' : 'password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  minLength={8}
+                  required
+                  autoComplete="new-password"
+                  className="ra-input"
+                  placeholder="Create a strong password"
+                  style={{ paddingRight: '42px' }}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="ra-btn ra-btn-ghost ra-btn-icon"
+                  style={{ position: 'absolute', right: '2px', top: '1px', minWidth: '36px', minHeight: '36px' }}
+                >
+                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              </div>
+              {getFieldError('password') && <span className="ra-field-error">{getFieldError('password')}</span>}
+            </div>
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="ra-btn ra-btn-primary"
+              style={{ width: '100%', minHeight: '42px', marginTop: '4px' }}
+            >
+              {loading ? 'Creating workspace...' : 'Create workspace'}
+            </button>
+          </form>
+
+          <p style={{ margin: '20px 0 0 0', textAlign: 'center', fontSize: '13px', color: 'var(--text-secondary)' }}>
+            Already registered?{' '}
+            <Link to="/login" style={{ color: 'var(--text-primary)', fontWeight: 600, textDecoration: 'underline' }}>
+              Sign in
+            </Link>
+          </p>
+        </div>
+      </main>
+    </div>
+  );
+}

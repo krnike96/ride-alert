@@ -1,0 +1,189 @@
+/* RideAlert Design System Tokens - Industrial Safety x Premium Minimalism */
+
+:root {
+  /* Brand Palette (4-color core identity) */
+  --color-brand-primary: #17252d;
+  --color-brand-surface: #f3f5f2;
+  --color-brand-accent: #f2a900;
+  --color-semantic-critical: #d94841;
+
+  /* Neutrals */
+  --color-white: #ffffff;
+  --color-neutral-100: #f3f5f2;
+  --color-neutral-200: #e5eae6;
+  --color-neutral-300: #d1d9d4;
+  --color-neutral-400: #a6b0ac;
+  --color-neutral-500: #808d88;
+  --color-neutral-600: #65716d;
+  --color-neutral-700: #3d4d53;
+  --color-neutral-800: #26343a;
+  --color-neutral-900: #17252d;
+  --color-neutral-950: #101a20;
+
+  /* Light Theme Semantics (Default) */
+  --bg-app: #f3f5f2;
+  --bg-surface: #ffffff;
+  --bg-surface-subtle: #eaeeea;
+  --bg-surface-hover: #edf0ec;
+  --bg-surface-overlay: rgba(255, 255, 255, 0.94);
+  --bg-sidebar: #17252d;
+  --bg-sidebar-hover: rgba(243, 245, 242, 0.08);
+  --bg-sidebar-active: #f2a900;
+  --text-sidebar: #d7e0dc;
+  --text-sidebar-muted: #98a8a3;
+  --text-sidebar-active: #17252d;
+  --border-sidebar: rgba(243, 245, 242, 0.12);
+
+  --text-primary: #17252d;
+  --text-secondary: #52605c;
+  --text-muted: #65716d;
+  --text-disabled: #97a39f;
+  --text-on-accent: #17252d;
+  --text-on-critical: #ffffff;
+  --text-on-primary: #f3f5f2;
+
+  --border-default: #dfe5e0;
+  --border-strong: #c2cbc5;
+  --border-focus: #17252d;
+
+  /* Semantic Status Surfaces (paired with text + icon) */
+  --status-amber-bg: #fff6db;
+  --status-amber-border: #f0cf70;
+  --status-amber-text: #7a5200;
+  --status-amber-solid: #f2a900;
+
+  --status-critical-bg: #fdecec;
+  --status-critical-border: #f0b5b2;
+  --status-critical-text: #9f2923;
+  --status-critical-solid: #d94841;
+
+  --status-healthy-bg: #ebf4ee;
+  --status-healthy-border: #bdd6c5;
+  --status-healthy-text: #225438;
+  --status-healthy-solid: #2f7a4f;
+
+  --status-neutral-bg: #ecefed;
+  --status-neutral-border: #d1d9d4;
+  --status-neutral-text: #45534f;
+  --status-neutral-solid: #65716d;
+
+  --chart-bar-neutral: #17252d;
+
+  /* Typography */
+  --font-display: 'Manrope', 'Inter', system-ui, sans-serif;
+  --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+
+  /* Spacing Scale (4px base) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  /* Corner Radii */
+  --radius-control: 8px;
+  --radius-input: 10px;
+  --radius-card: 14px;
+  --radius-panel: 16px;
+  --radius-dialog: 18px;
+  --radius-pill: 999px;
+
+  /* Elevation */
+  --shadow-card: 0 1px 2px rgba(16, 26, 32, 0.04);
+  --shadow-floating: 0 8px 24px rgba(16, 26, 32, 0.12);
+
+  /* Layout */
+  --sidebar-width: 244px;
+  --sidebar-width-collapsed: 72px;
+  --topbar-height: 60px;
+
+  /* Layering */
+  --z-base: 1;
+  --z-sticky: 20;
+  --z-sidebar: 40;
+  --z-overlay: 50;
+  --z-drawer: 60;
+  --z-modal: 70;
+  --z-toast: 80;
+
+  /* Motion */
+  --motion-fast: 140ms;
+  --motion-standard: 200ms;
+  --motion-emphasized: 260ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+
+  /* Backward-compatible aliases (removed as views migrate) */
+  --bg-card: var(--bg-surface);
+  --text-main: var(--text-primary);
+  --border-color: var(--border-default);
+  --accent-coral: var(--color-semantic-critical);
+  --accent-cyan: var(--color-brand-primary);
+  --warning-yellow: var(--color-brand-accent);
+  --critical-red: var(--color-semantic-critical);
+  --success-green: var(--status-healthy-solid);
+}
+
+:root[data-theme='dark'] {
+  --bg-app: #101a20;
+  --bg-surface: #17252d;
+  --bg-surface-subtle: #1d2e38;
+  --bg-surface-hover: #21343f;
+  --bg-surface-overlay: rgba(23, 37, 45, 0.94);
+  --bg-sidebar: #0d161b;
+  --bg-sidebar-hover: rgba(243, 245, 242, 0.08);
+  --bg-sidebar-active: #f2a900;
+  --text-sidebar: #d7e0dc;
+  --text-sidebar-muted: #8ea09b;
+  --text-sidebar-active: #17252d;
+  --border-sidebar: rgba(243, 245, 242, 0.1);
+
+  --text-primary: #f3f5f2;
+  --text-secondary: #bcc6c2;
+  --text-muted: #98a6a2;
+  --text-disabled: #64736f;
+  --text-on-accent: #17252d;
+  --text-on-critical: #ffffff;
+  --text-on-primary: #17252d;
+
+  --border-default: #263842;
+  --border-strong: #374e5a;
+  --border-focus: #f2a900;
+
+  --status-amber-bg: rgba(242, 169, 0, 0.16);
+  --status-amber-border: rgba(242, 169, 0, 0.45);
+  --status-amber-text: #ffcf5c;
+
+  --status-critical-bg: rgba(217, 72, 65, 0.18);
+  --status-critical-border: rgba(217, 72, 65, 0.48);
+  --status-critical-text: #ff9c97;
+
+  --status-healthy-bg: rgba(47, 122, 79, 0.22);
+  --status-healthy-border: rgba(88, 168, 121, 0.42);
+  --status-healthy-text: #94dcb1;
+
+  --status-neutral-bg: rgba(166, 176, 172, 0.14);
+  --status-neutral-border: rgba(166, 176, 172, 0.28);
+  --status-neutral-text: #c7d1cd;
+
+  --chart-bar-neutral: #88a8b8;
+
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.24);
+  --shadow-floating: 0 12px 30px rgba(0, 0, 0, 0.42);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

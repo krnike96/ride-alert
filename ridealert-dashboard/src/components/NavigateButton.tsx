@@ -1,3 +1,5 @@
+import { Navigation } from 'lucide-react';
+
 interface NavigateButtonProps {
   latitude: number | null;
   longitude: number | null;
@@ -14,24 +16,12 @@ export function NavigateButton({ latitude, longitude, label }: NavigateButtonPro
       href={href}
       target="_blank"
       rel="noopener noreferrer"
-      title="Navigate to Location"
-      style={{
-        display: 'inline-flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: '6px',
-        background: 'rgba(255,255,255,0.1)',
-        padding: label ? '6px 10px' : '6px',
-        borderRadius: '6px',
-        color: '#fff',
-        textDecoration: 'none',
-        fontSize: '0.85rem',
-      }}
+      title="Open directions in Google Maps"
+      aria-label={label ? `${label} (opens Google Maps)` : 'Open directions in Google Maps'}
+      className={`ra-btn ra-btn-sm ${label ? '' : 'ra-btn-icon'}`}
     >
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <polygon points="3 11 22 2 13 21 11 13 3 11"></polygon>
-      </svg>
-      {label}
+      <Navigation size={14} aria-hidden="true" />
+      {label && <span>{label}</span>}
     </a>
   );
 }
