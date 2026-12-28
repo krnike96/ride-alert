@@ -7,8 +7,6 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
@@ -18,7 +16,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class JwtServiceTest {
 
-    private final Instant fixedNow = Instant.parse("2026-12-28T09:00:00Z");
     private final AppProperties props = new AppProperties(
             new AppProperties.JwtProperties(
                     Base64.getEncoder().encodeToString("0123456789abcdef0123456789abcdef".getBytes()),
@@ -33,20 +30,20 @@ class JwtServiceTest {
             false
     );
 
-    private JwtService serviceAt(Instant instant) {
+    private JwtService createService() {
         JwtCryptoConfig config = new JwtCryptoConfig();
         var key = config.jwtSecretKey(props);
         return new JwtService(
                 config.jwtEncoder(key),
                 config.jwtDecoder(key, props),
                 props,
-                Clock.fixed(instant, ZoneOffset.UTC)
+                Clock.systemUTC()
         );
     }
 
     @Test
     void issuesAndParsesTenantScopedAccessToken() {
-        JwtService jwtService = serviceAt(fixedNow);
+        JwtService jwtService = createService();
         AuthenticatedPrincipal principal = new AuthenticatedPrincipal(
                 UUID.randomUUID(), UUID.randomUUID(), Role.ADMIN, "admin@acme.com");
 
@@ -59,7 +56,7 @@ class JwtServiceTest {
 
     @Test
     void rejectsTamperedToken() {
-        JwtService jwtService = serviceAt(fixedNow);
+        JwtService jwtService = createService();
         AuthenticatedPrincipal principal = new AuthenticatedPrincipal(
                 UUID.randomUUID(), UUID.randomUUID(), Role.DRIVER, "DRV-101");
 
