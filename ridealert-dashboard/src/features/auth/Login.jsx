@@ -1,14 +1,16 @@
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import client from '../../api/client';
+import { useAuth } from '../../contexts/AuthContext';
+import { parseApiError } from '../../lib/apiClient';
 
-export default function Login({ setAuthToken }) {
+export default function Login() {
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const navigate = useNavigate();
+  const { login } = useAuth();
 
   const handleLogin = async (e) => {
     e.preventDefault();
@@ -16,14 +18,10 @@ export default function Login({ setAuthToken }) {
     setError('');
 
     try {
-      const response = await client.post('/auth/admin-login', { identifier, password });
-      const data = response.data;
-
-      setAuthToken(data.token);
-      localStorage.setItem('adminToken', data.token);
+      await login({ identifier, password });
       navigate('/');
     } catch (err) {
-      setError(err.response?.data?.error || err.message || 'Invalid credentials');
+      setError(parseApiError(err).message);
     } finally {
       setIsLoading(false);
     }
@@ -44,7 +42,7 @@ export default function Login({ setAuthToken }) {
           </svg>
         </div>
         <h2 style={{ textAlign: 'center', marginBottom: '1.5rem', color: '#fff' }}>Admin Access</h2>
-        
+
         <form onSubmit={handleLogin} className="login-form">
           <div className="input-group">
             <label htmlFor="identifier">Email or Username</label>
@@ -70,7 +68,7 @@ export default function Login({ setAuthToken }) {
                 placeholder="Enter password"
                 required
                 className="glass-input"
-                style={{ width: '100%', paddingRight: '40px' }}
+                style={{ width: '100%', paddingRight: '40px', boxSizing: 'border-box' }}
               />
               <button
                 type="button"
@@ -86,29 +84,17 @@ export default function Login({ setAuthToken }) {
                   cursor: 'pointer',
                   padding: 0,
                   display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center'
                 }}
               >
-                {showPassword ? (
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path>
-                    <line x1="1" y1="1" x2="23" y2="23"></line>
-                  </svg>
-                ) : (
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
-                    <circle cx="12" cy="12" r="3"></circle>
-                  </svg>
-                )}
+                {showPassword ? 'Hide' : 'Show'}
               </button>
             </div>
           </div>
-          
+
           {error && <div className="error-message" style={{ marginTop: '1rem' }}>{error}</div>}
-          
-          <button 
-            type="submit" 
+
+          <button
+            type="submit"
             className={`action-btn primary ${isLoading ? 'loading' : ''}`}
             disabled={isLoading}
             style={{ width: '100%', marginTop: '1.5rem', justifyContent: 'center' }}
