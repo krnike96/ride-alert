@@ -5,8 +5,13 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 
-@Database(entities = [FatigueEventEntity::class], version = 2, exportSchema = false)
+@Database(
+    entities = [TripEntity::class, FatigueEventEntity::class],
+    version = 3,
+    exportSchema = false
+)
 abstract class AppDatabase : RoomDatabase() {
+    abstract fun tripDao(): TripDao
     abstract fun fatigueEventDao(): FatigueEventDao
 
     companion object {
