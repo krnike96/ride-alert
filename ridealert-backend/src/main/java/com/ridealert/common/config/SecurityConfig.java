@@ -2,6 +2,7 @@ package com.ridealert.common.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ridealert.common.error.ErrorCode;
+import com.ridealert.common.security.RideAlertJwtAuthenticationConverter;
 import com.ridealert.common.web.CorrelationIdFilter;
 import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.MDC;
@@ -10,10 +11,12 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
 import org.springframework.web.cors.CorsConfiguration;
@@ -23,20 +26,19 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import java.net.URI;
 import java.util.List;
 
-/**
- * Phase 1 fail-closed baseline security chain.
- * Phase 2 replaces the catch-all deny rule with JWT Resource Server + RBAC routes.
- */
 @Configuration
 @EnableWebSecurity
+@EnableMethodSecurity
 public class SecurityConfig {
 
     private final AppProperties appProperties;
     private final ObjectMapper objectMapper;
+    private final JwtDecoder jwtDecoder;
 
-    public SecurityConfig(AppProperties appProperties, ObjectMapper objectMapper) {
+    public SecurityConfig(AppProperties appProperties, ObjectMapper objectMapper, JwtDecoder jwtDecoder) {
         this.appProperties = appProperties;
         this.objectMapper = objectMapper;
+        this.jwtDecoder = jwtDecoder;
     }
 
     @Bean
@@ -52,6 +54,13 @@ public class SecurityConfig {
                         .httpStrictTransportSecurity(hsts -> hsts
                                 .includeSubDomains(true)
                                 .maxAgeInSeconds(31536000)))
+                .oauth2ResourceServer(oauth2 -> oauth2
+                        .jwt(jwt -> jwt
+                                .decoder(jwtDecoder)
+                                .jwtAuthenticationConverter(new RideAlertJwtAuthenticationConverter()))
+                        .authenticationEntryPoint((request, response, authException) ->
+                                writeProblem(response, HttpStatus.UNAUTHORIZED, ErrorCode.UNAUTHORIZED,
+                                        "Authentication required.", request.getRequestURI())))
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint((request, response, authException) ->
                                 writeProblem(response, HttpStatus.UNAUTHORIZED, ErrorCode.UNAUTHORIZED,
@@ -61,10 +70,20 @@ public class SecurityConfig {
                                         "You do not have permission to access this resource.", request.getRequestURI())))
                 .authorizeHttpRequests(auth -> {
                     auth.requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info").permitAll();
+                    auth.requestMatchers(
+                            "/api/v1/auth/admin/signup",
+                            "/api/v1/auth/admin/login",
+                            "/api/v1/auth/driver/login",
+                            "/api/v1/auth/refresh",
+                            "/api/v1/auth/logout"
+                    ).permitAll();
                     if (appProperties.openApiEnabled()) {
                         auth.requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll();
                     }
-                    auth.anyRequest().denyAll();
+                    auth.requestMatchers("/api/v1/drivers/me/**", "/api/v1/trips/**").hasRole("DRIVER");
+                    auth.requestMatchers("/api/v1/fleet/**", "/api/v1/alerts/**", "/api/v1/drivers/**")
+                            .hasAnyRole("ADMIN", "OPERATOR");
+                    auth.anyRequest().authenticated();
                 });
 
         return http.build();
