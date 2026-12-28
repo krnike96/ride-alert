@@ -4,6 +4,8 @@ import com.ridealert.common.security.AuthenticatedPrincipal;
 import com.ridealert.common.web.PageResponse;
 import com.ridealert.fatigue.domain.FatigueLevel;
 import com.ridealert.fleet.application.FleetAnalyticsService;
+import com.ridealert.fleet.application.RetentionService;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -11,6 +13,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -26,9 +29,11 @@ import java.util.UUID;
 public class FleetController {
 
     private final FleetAnalyticsService analyticsService;
+    private final RetentionService retentionService;
 
-    public FleetController(FleetAnalyticsService analyticsService) {
+    public FleetController(FleetAnalyticsService analyticsService, RetentionService retentionService) {
         this.analyticsService = analyticsService;
+        this.retentionService = retentionService;
     }
 
     @GetMapping("/summary")
@@ -72,5 +77,14 @@ public class FleetController {
             @RequestParam(required = false) Instant to
     ) {
         return analyticsService.getDriverTrend(principal.companyId(), driverId, from, to);
+    }
+
+    @PostMapping("/retention/run")
+    @PreAuthorize("hasRole('ADMIN')")
+    public RetentionService.RetentionResult runRetention(
+            @AuthenticationPrincipal AuthenticatedPrincipal principal,
+            HttpServletRequest httpRequest
+    ) {
+        return retentionService.runForCompany(principal, httpRequest.getRemoteAddr());
     }
 }
