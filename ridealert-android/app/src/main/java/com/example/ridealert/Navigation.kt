@@ -47,7 +47,7 @@ fun MainNavigation() {
                         backStack.clear()
                         backStack.add(Login)
                     },
-                    modifier = Modifier.safeDrawingPadding().padding(16.dp)
+                    modifier = Modifier.safeDrawingPadding()
                 )
             }
         }
