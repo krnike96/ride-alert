@@ -689,6 +689,34 @@ a.ra-kpi-card:hover {
   gap: var(--space-4);
 }
 
+.ra-filter-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.ra-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4) var(--space-6);
+}
+
+.ra-detail-grid dt {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  margin-bottom: var(--space-1);
+}
+
+.ra-detail-grid dd {
+  margin: 0;
+  font-size: 14px;
+  color: var(--text-primary);
+}
+
 /* Modals & Drawers */
 .ra-overlay {
   position: fixed;

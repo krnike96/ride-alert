@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import {
   Activity,
+  BarChart3,
   Bell,
   LayoutDashboard,
   LogOut,
@@ -10,6 +11,7 @@ import {
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
+  Settings,
   Sun,
   Truck,
   UserPlus,
@@ -23,6 +25,8 @@ import DriversList from './features/dashboard/DriversList';
 import AddDriver from './features/dashboard/AddDriver';
 import EventsList from './features/dashboard/EventsList';
 import VehiclesPage from './features/dashboard/VehiclesPage';
+import AnalyticsPage from './features/dashboard/AnalyticsPage';
+import SettingsPage from './features/settings/SettingsPage';
 import AlertsQueue from './features/alerts/AlertsQueue';
 import Login from './features/auth/Login';
 import Signup from './features/auth/Signup';
@@ -39,9 +43,11 @@ const NAV_ITEMS = [
   { to: '/live', label: 'Live Incidents', icon: MapPin },
   { to: '/alerts', label: 'Alert Queue', icon: Bell },
   { to: '/events', label: 'Safety Events', icon: Activity },
+  { to: '/analytics', label: 'Analytics', icon: BarChart3 },
   { to: '/drivers', label: 'Drivers', icon: Users },
   { to: '/vehicles', label: 'Vehicles', icon: Truck },
   { to: '/add-driver', label: 'Add Driver', icon: UserPlus },
+  { to: '/settings', label: 'Settings', icon: Settings },
 ];
 
 function AppShell({
@@ -237,8 +243,10 @@ function AppRoutes({ theme, onToggleTheme }: { theme: ThemeMode; onToggleTheme: 
       <Route path="/drivers" element={<ProtectedRoute theme={theme} onToggleTheme={onToggleTheme}><DriversList /></ProtectedRoute>} />
       <Route path="/drivers/:driverId" element={<ProtectedRoute theme={theme} onToggleTheme={onToggleTheme}><DriverOverview /></ProtectedRoute>} />
       <Route path="/events" element={<ProtectedRoute theme={theme} onToggleTheme={onToggleTheme}><EventsList /></ProtectedRoute>} />
+      <Route path="/analytics" element={<ProtectedRoute theme={theme} onToggleTheme={onToggleTheme}><AnalyticsPage /></ProtectedRoute>} />
       <Route path="/vehicles" element={<ProtectedRoute theme={theme} onToggleTheme={onToggleTheme}><VehiclesPage /></ProtectedRoute>} />
       <Route path="/add-driver" element={<ProtectedRoute theme={theme} onToggleTheme={onToggleTheme}><AddDriver /></ProtectedRoute>} />
+      <Route path="/settings" element={<ProtectedRoute theme={theme} onToggleTheme={onToggleTheme}><SettingsPage theme={theme} onToggleTheme={onToggleTheme} /></ProtectedRoute>} />
     </Routes>
   );
 }
