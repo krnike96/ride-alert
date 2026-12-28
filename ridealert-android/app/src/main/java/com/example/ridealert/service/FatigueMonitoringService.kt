@@ -1,16 +1,26 @@
 package com.example.ridealert.service
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
-import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
-import android.os.IBinder
+import android.util.Log
+import androidx.annotation.OptIn
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ExperimentalGetImage
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.LifecycleService
+import com.example.ridealert.BuildConfig
 import com.example.ridealert.MainActivity
 import com.example.ridealert.data.local.AppDatabase
 import com.example.ridealert.data.local.FatigueEventEntity
@@ -29,6 +39,10 @@ import com.example.ridealert.domain.detection.LightConditionClassifier
 import com.example.ridealert.platform.alerting.AlertController
 import com.example.ridealert.platform.location.LocationTracker
 import com.example.ridealert.platform.sensors.MotionAndLightSensorSource
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.face.FaceDetection
+import com.google.mlkit.vision.face.FaceDetector
+import com.google.mlkit.vision.face.FaceDetectorOptions
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -42,6 +56,8 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import java.util.UUID
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 data class MonitoringState(
     val isMonitoring: Boolean = false,
@@ -54,10 +70,11 @@ data class MonitoringState(
 )
 
 /**
- * Owns active trip lifecycle, IMU/light sensors, GPS, fusion state machine, alerting, and offline DB writes.
- * Survives Compose tab switches and screen lock (fixes BUG-01).
+ * Owns the ENTIRE monitoring pipeline: CameraX + ML Kit, IMU/light sensors, GPS,
+ * fusion state machine, alerting, and offline Room persistence.
+ * Extends LifecycleService so eye-closure monitoring keeps running across tab switches and backgrounding.
  */
-class FatigueMonitoringService : Service() {
+class FatigueMonitoringService : LifecycleService() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val config = DetectionConfig()
@@ -71,6 +88,13 @@ class FatigueMonitoringService : Service() {
     private lateinit var sensorSource: MotionAndLightSensorSource
     private lateinit var sessionManager: SessionManager
     private lateinit var db: AppDatabase
+    private lateinit var analyzerExecutor: ExecutorService
+    private lateinit var faceDetector: FaceDetector
+
+    private var cameraProvider: ProcessCameraProvider? = null
+    private var previewUseCase: Preview? = null
+    private var analysisUseCase: ImageAnalysis? = null
+    private var pendingSurfaceProvider: Preview.SurfaceProvider? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -78,6 +102,13 @@ class FatigueMonitoringService : Service() {
         locationTracker = LocationTracker(this)
         sessionManager = SessionManager(this)
         db = AppDatabase.getDatabase(this)
+        analyzerExecutor = Executors.newSingleThreadExecutor()
+        faceDetector = FaceDetection.getClient(
+            FaceDetectorOptions.Builder()
+                .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
+                .setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_ALL)
+                .build()
+        )
         sensorSource = MotionAndLightSensorSource(
             context = this,
             lightClassifier = lightClassifier,
@@ -93,6 +124,7 @@ class FatigueMonitoringService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        super.onStartCommand(intent, flags, startId)
         when (intent?.action) {
             ACTION_START -> startMonitoring()
             ACTION_STOP -> stopMonitoring()
@@ -101,29 +133,16 @@ class FatigueMonitoringService : Service() {
         return START_STICKY
     }
 
-    override fun onBind(intent: Intent?): IBinder? = null
-
     override fun onDestroy() {
+        stopCamera()
         alertController.stopAlarm()
         sensorSource.stop()
         locationTracker.stop()
+        analyzerExecutor.shutdown()
+        faceDetector.close()
         activeInstance = null
         serviceScope.cancel()
         super.onDestroy()
-    }
-
-    fun onFaceSample(sample: FaceSample) {
-        if (!_state.value.isMonitoring) return
-        val signal = eyeAnalyzer.analyze(sample)
-        if (signal != null) {
-            handleSignal(signal)
-        } else if (eyeAnalyzer.hasSustainedOpen) {
-            val next = fusionEngine.onSustainedEyesOpen()
-            _state.value = _state.value.copy(
-                fatigueLevel = next.level,
-                lastReason = next.lastReason
-            )
-        }
     }
 
     private fun startMonitoring() {
@@ -161,6 +180,7 @@ class FatigueMonitoringService : Service() {
 
         sensorSource.start()
         locationTracker.start()
+        startCameraIfPermitted()
 
         serviceScope.launch {
             db.tripDao().upsert(
@@ -178,8 +198,99 @@ class FatigueMonitoringService : Service() {
         }
     }
 
+    private fun startCameraIfPermitted() {
+        val hasCamera = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        if (!hasCamera) return
+
+        val future = ProcessCameraProvider.getInstance(this)
+        future.addListener({
+            if (!_state.value.isMonitoring) return@addListener
+            val provider = future.get()
+            cameraProvider = provider
+
+            val preview = Preview.Builder().build().also {
+                it.setSurfaceProvider(pendingSurfaceProvider)
+            }
+            previewUseCase = preview
+
+            val analysis = ImageAnalysis.Builder()
+                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                .build()
+            analysis.setAnalyzer(analyzerExecutor) { imageProxy ->
+                if (!_state.value.isMonitoring) {
+                    imageProxy.close()
+                    return@setAnalyzer
+                }
+                @OptIn(ExperimentalGetImage::class)
+                val mediaImage = imageProxy.image
+                if (mediaImage == null) {
+                    imageProxy.close()
+                    return@setAnalyzer
+                }
+                val inputImage = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
+                faceDetector.process(inputImage)
+                    .addOnSuccessListener { faces ->
+                        val sample = if (faces.isEmpty()) {
+                            FaceSample.NoFaceDetected
+                        } else {
+                            val face = faces.first()
+                            FaceSample.FaceMetrics(
+                                leftEyeOpenProb = face.leftEyeOpenProbability,
+                                rightEyeOpenProb = face.rightEyeOpenProbability,
+                                headEulerAngleX = face.headEulerAngleX
+                            )
+                        }
+                        onFaceSample(sample)
+                    }
+                    .addOnCompleteListener {
+                        imageProxy.close()
+                    }
+            }
+            analysisUseCase = analysis
+
+            try {
+                provider.unbindAll()
+                provider.bindToLifecycle(this, CameraSelector.DEFAULT_FRONT_CAMERA, preview, analysis)
+            } catch (e: Exception) {
+                if (BuildConfig.DEBUG) Log.e("MonitoringService", "Camera bind failed", e)
+            }
+        }, ContextCompat.getMainExecutor(this))
+    }
+
+    private fun stopCamera() {
+        try {
+            cameraProvider?.unbindAll()
+        } catch (_: Exception) {
+        }
+        previewUseCase = null
+        analysisUseCase = null
+        pendingSurfaceProvider = null
+    }
+
+    private fun setPreviewSurface(surfaceProvider: Preview.SurfaceProvider?) {
+        pendingSurfaceProvider = surfaceProvider
+        ContextCompat.getMainExecutor(this).execute {
+            previewUseCase?.setSurfaceProvider(surfaceProvider)
+        }
+    }
+
+    private fun onFaceSample(sample: FaceSample) {
+        if (!_state.value.isMonitoring) return
+        val signal = eyeAnalyzer.analyze(sample)
+        if (signal != null) {
+            handleSignal(signal)
+        } else if (eyeAnalyzer.hasSustainedOpen) {
+            val next = fusionEngine.onSustainedEyesOpen()
+            _state.value = _state.value.copy(
+                fatigueLevel = next.level,
+                lastReason = next.lastReason
+            )
+        }
+    }
+
     private fun stopMonitoring() {
         val currentTripId = _state.value.clientTripId
+        stopCamera()
         alertController.stopAlarm()
         sensorSource.stop()
         locationTracker.stop()
@@ -280,7 +391,7 @@ class FatigueMonitoringService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("RideAlert Monitoring Active")
-            .setContentText("Fatigue & motion safety detection is running.")
+            .setContentText("Eye-closure & motion detection running.")
             .setSmallIcon(android.R.drawable.ic_menu_camera)
             .setContentIntent(openIntent)
             .setOngoing(true)
@@ -307,8 +418,12 @@ class FatigueMonitoringService : Service() {
         @Volatile
         private var activeInstance: FatigueMonitoringService? = null
 
-        fun forwardFaceSample(sample: FaceSample) {
-            activeInstance?.onFaceSample(sample)
+        fun attachPreview(surfaceProvider: Preview.SurfaceProvider) {
+            activeInstance?.setPreviewSurface(surfaceProvider)
+        }
+
+        fun detachPreview() {
+            activeInstance?.setPreviewSurface(null)
         }
 
         fun start(context: Context) {
