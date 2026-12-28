@@ -36,4 +36,34 @@ public final class AuthDtos {
 
     public record AdminAuthResponse(String accessToken, long expiresInSeconds, UserSummary user) {
     }
+
+    public record DriverLoginRequest(
+            UUID companyId,
+            @NotBlank @Size(max = 64) String employeeCode,
+            @NotBlank @Size(min = 4, max = 32) String pin,
+            @Size(max = 255) String deviceIdentifier,
+            @Size(max = 32) String appVersion
+    ) {
+    }
+
+    public record DriverSummary(UUID id, UUID companyId, String employeeCode, String name) {
+    }
+
+    public record DriverAuthResponse(
+            String accessToken,
+            String refreshToken,
+            long expiresInSeconds,
+            DriverSummary driver
+    ) {
+    }
+
+    public record RefreshRequest(String refreshToken) {
+    }
+
+    public record TokenRefreshResponse(
+            String accessToken,
+            String refreshToken,
+            long expiresInSeconds
+    ) {
+    }
 }
