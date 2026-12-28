@@ -18,8 +18,9 @@ android {
 
     buildTypes {
         debug {
-            // Android emulator loopback to local Spring Boot server on host:8080
-            buildConfigField("String", "API_BASE_URL", "\"http://10.0.2.2:8080/\"")
+            // Pass -PapiBaseUrl=http://127.0.0.1:8080/ for USB adb reverse testing
+            val debugBaseUrl = (project.findProperty("apiBaseUrl") as String?) ?: "http://10.0.2.2:8080/"
+            buildConfigField("String", "API_BASE_URL", "\"$debugBaseUrl\"")
         }
         release {
             isMinifyEnabled = true
