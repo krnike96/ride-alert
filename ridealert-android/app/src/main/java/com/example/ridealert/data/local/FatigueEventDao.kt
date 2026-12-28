@@ -21,4 +21,7 @@ interface FatigueEventDao {
 
     @Query("UPDATE fatigue_events SET synced = 1 WHERE clientEventId IN (:ids)")
     suspend fun markSynced(ids: List<String>): Int
+
+    @Query("DELETE FROM fatigue_events WHERE synced = 1 AND eventTimestampIso < :cutoffIso")
+    suspend fun deleteSyncedOlderThan(cutoffIso: String): Int
 }

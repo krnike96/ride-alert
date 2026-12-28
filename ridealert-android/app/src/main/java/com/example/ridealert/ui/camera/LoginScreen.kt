@@ -148,6 +148,24 @@ fun LoginScreen(onLoginSuccess: (String) -> Unit) {
                             sessionManager.saveRefreshToken(response.refreshToken)
                             sessionManager.saveDriverId(response.driver.id)
                             sessionManager.saveEmployeeCode(response.driver.employeeCode)
+                            // Seed encrypted offline profile immediately after login
+                            try {
+                                val profile = ApiClient.get(context).getDriverProfile("Bearer ${response.accessToken}")
+                                sessionManager.saveCachedProfile(profile)
+                            } catch (_: Exception) {
+                                sessionManager.saveCachedProfile(
+                                    com.example.ridealert.data.DriverProfile(
+                                        id = response.driver.id,
+                                        employeeCode = response.driver.employeeCode,
+                                        name = response.driver.name,
+                                        address = null,
+                                        personalContact = null,
+                                        emergencyContact = null,
+                                        hasLicence = true,
+                                        defaultVehicleType = "TWO_WHEELER"
+                                    )
+                                )
+                            }
                             isLoading = false
                             onLoginSuccess(response.driver.id)
                         } catch (e: Exception) {

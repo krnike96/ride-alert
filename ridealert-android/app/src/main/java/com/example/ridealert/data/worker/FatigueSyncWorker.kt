@@ -114,6 +114,15 @@ class FatigueSyncWorker(
             }
         }
 
+        // 4. Prune synced local events older than 30 days to keep DB lean
+        val cutoffCal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
+            add(java.util.Calendar.DAY_OF_YEAR, -30)
+        }
+        val sdf = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US).apply {
+            timeZone = java.util.TimeZone.getTimeZone("UTC")
+        }
+        eventDao.deleteSyncedOlderThan(sdf.format(cutoffCal.time))
+
         return if (hadFailure) Result.retry() else Result.success()
     }
 
@@ -130,9 +139,10 @@ class FatigueSyncWorker(
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.SECONDS)
                 .build()
 
+            // APPEND_OR_REPLACE avoids canceling an in-flight batch upload on flaky networks
             WorkManager.getInstance(context).enqueueUniqueWork(
                 UNIQUE_WORK_NAME,
-                ExistingWorkPolicy.REPLACE,
+                ExistingWorkPolicy.APPEND_OR_REPLACE,
                 request
             )
         }
