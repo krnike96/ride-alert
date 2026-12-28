@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, RefreshCw } from 'lucide-react';
-import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { getDriverOverview } from '../../services/fleetApi';
 import { listTrips } from '../../services/tripsApi';
 import { useRealtime } from '../../contexts/RealtimeContext';
 import { getLocalDateString } from '../../lib/dateUtils';
 import { parseApiError } from '../../lib/apiClient';
 import { EmptyState } from '../../components/EmptyState';
+import { IncidentActivityChart } from '../../components/IncidentChart';
 import { NavigateButton } from '../../components/NavigateButton';
 import {
   Banner,
@@ -72,16 +72,6 @@ export default function DriverOverview() {
   }, [subscribe, driverId, fetchData]);
 
   const incidents = useMemo(() => overview?.incidents ?? [], [overview]);
-  const trendData = useMemo(
-    () =>
-      [...incidents]
-        .sort((a, b) => new Date(a.eventTimestamp).getTime() - new Date(b.eventTimestamp).getTime())
-        .map((e) => ({
-          time: new Date(e.eventTimestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          level: e.fatigueLevel === 'CRITICAL' ? 3 : e.fatigueLevel === 'WARNING' ? 2 : 1,
-        })),
-    [incidents]
-  );
 
   return (
     <>
@@ -166,29 +156,19 @@ export default function DriverOverview() {
           <section className="ra-grid-overview">
             <div className="ra-card">
               <div className="ra-card-header">
-                <h2 className="ra-card-title">Fatigue severity timeline</h2>
+                <div>
+                  <h2 className="ra-card-title">Events by hour</h2>
+                  <div className="ra-card-subtitle">Warning and critical counts on {selectedDate}</div>
+                </div>
               </div>
               {loading && !overview ? (
                 <Skeleton height={240} />
-              ) : trendData.length === 0 ? (
-                <EmptyState message="No fatigue events recorded for this date." />
               ) : (
-                <ResponsiveContainer width="100%" height={240}>
-                  <LineChart data={trendData}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="var(--border-default)" vertical={false} />
-                    <XAxis dataKey="time" stroke="var(--text-muted)" tick={{ fill: 'var(--text-muted)', fontSize: 12 }} />
-                    <YAxis
-                      stroke="var(--text-muted)"
-                      tick={{ fill: 'var(--text-muted)', fontSize: 12 }}
-                      ticks={[1, 2, 3]}
-                      domain={[1, 3]}
-                      width={68}
-                      tickFormatter={(v) => (v === 1 ? 'Normal' : v === 2 ? 'Warning' : 'Critical')}
-                    />
-                    <Tooltip contentStyle={{ backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border-strong)', borderRadius: '10px' }} />
-                    <Line type="stepAfter" dataKey="level" stroke="#F2A900" strokeWidth={2.5} dot={{ r: 4 }} />
-                  </LineChart>
-                </ResponsiveContainer>
+                <IncidentActivityChart
+                  incidents={incidents}
+                  height={240}
+                  emptyMessage="No fatigue events recorded for this date."
+                />
               )}
             </div>
 

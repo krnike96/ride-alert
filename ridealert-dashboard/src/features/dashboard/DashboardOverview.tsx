@@ -9,20 +9,12 @@ import {
   RefreshCw,
   Users,
 } from 'lucide-react';
-import {
-  CartesianGrid,
-  Line,
-  LineChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
 import { getFleetIncidents, getFleetSummary } from '../../services/fleetApi';
 import { useRealtime } from '../../contexts/RealtimeContext';
 import { dayRangeToUtcIso, getBrowserZoneId, getLocalDateString } from '../../lib/dateUtils';
 import { parseApiError } from '../../lib/apiClient';
 import { EmptyState } from '../../components/EmptyState';
+import { IncidentActivityChart } from '../../components/IncidentChart';
 import { NavigateButton } from '../../components/NavigateButton';
 import {
   Banner,
@@ -82,18 +74,6 @@ export default function DashboardOverview() {
       unsubAlerts();
     };
   }, [subscribe, fetchData]);
-
-  const trendData = useMemo(
-    () =>
-      [...incidents]
-        .sort((a, b) => new Date(a.eventTimestamp).getTime() - new Date(b.eventTimestamp).getTime())
-        .map((e) => ({
-          time: new Date(e.eventTimestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          level: e.fatigueLevel === 'CRITICAL' ? 3 : e.fatigueLevel === 'WARNING' ? 2 : 1,
-          label: e.fatigueLevel,
-        })),
-    [incidents]
-  );
 
   const signalBreakdown = useMemo(() => {
     const counts = { FACIAL: 0, MOTION: 0, BOTH: 0, LOW: 0 };
@@ -292,48 +272,21 @@ export default function DashboardOverview() {
         <div className="ra-card">
           <div className="ra-card-header">
             <div>
-              <h2 className="ra-card-title">Severity timeline</h2>
+              <h2 className="ra-card-title">Events by hour</h2>
               <div className="ra-card-subtitle">
-                Chronological fatigue severity levels on {selectedDate} ({zoneId})
+                Warning and critical event counts on {selectedDate} ({zoneId})
               </div>
             </div>
             <Activity size={16} aria-hidden="true" style={{ color: 'var(--text-muted)' }} />
           </div>
           {loading ? (
-            <Skeleton height={240} />
-          ) : trendData.length === 0 ? (
-            <EmptyState message="No events recorded in the selected date range." />
+            <Skeleton height={248} />
           ) : (
-            <ResponsiveContainer width="100%" height={240}>
-              <LineChart data={trendData} margin={{ top: 8, right: 16, left: 0, bottom: 8 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--border-default)" vertical={false} />
-                <XAxis dataKey="time" stroke="var(--text-muted)" tick={{ fill: 'var(--text-muted)', fontSize: 12 }} />
-                <YAxis
-                  stroke="var(--text-muted)"
-                  tick={{ fill: 'var(--text-muted)', fontSize: 12 }}
-                  ticks={[1, 2, 3]}
-                  domain={[1, 3]}
-                  width={68}
-                  tickFormatter={(v) => (v === 1 ? 'Normal' : v === 2 ? 'Warning' : 'Critical')}
-                />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: 'var(--bg-surface)',
-                    border: '1px solid var(--border-strong)',
-                    borderRadius: '10px',
-                    color: 'var(--text-primary)',
-                  }}
-                />
-                <Line
-                  type="stepAfter"
-                  dataKey="level"
-                  stroke="#F2A900"
-                  strokeWidth={2.5}
-                  dot={{ fill: '#17252D', stroke: '#F2A900', strokeWidth: 2, r: 4 }}
-                  activeDot={{ r: 6, fill: '#D94841', stroke: '#FFFFFF', strokeWidth: 2 }}
-                />
-              </LineChart>
-            </ResponsiveContainer>
+            <IncidentActivityChart
+              incidents={incidents}
+              height={248}
+              emptyMessage="No events recorded in the selected date range."
+            />
           )}
         </div>
 
