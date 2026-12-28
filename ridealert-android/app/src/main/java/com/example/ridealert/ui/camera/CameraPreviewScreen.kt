@@ -3,16 +3,9 @@ package com.example.ridealert.ui.camera
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
-import android.util.Log
 import android.view.ViewGroup
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.annotation.OptIn
-import androidx.camera.core.CameraSelector
-import androidx.camera.core.ExperimentalGetImage
-import androidx.camera.core.ImageAnalysis
-import androidx.camera.core.Preview
-import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -49,26 +42,18 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.example.ridealert.BuildConfig
-import com.example.ridealert.domain.detection.FaceSample
 import com.example.ridealert.domain.detection.FatigueLevel
 import com.example.ridealert.domain.detection.LightCondition
 import com.example.ridealert.service.FatigueMonitoringService
 import com.example.ridealert.theme.GlassSurfaceDark
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.face.FaceDetection
-import com.google.mlkit.vision.face.FaceDetectorOptions
-import java.util.concurrent.Executors
 
 /**
- * Thin Compose UI observing FatigueMonitoringService.
- * Switching tabs or locking the screen does NOT stop monitoring or end the trip.
+ * Pure presentation layer: only attaches/detaches the optional camera preview surface.
+ * Eye-closure + motion + light + GPS detection all run inside FatigueMonitoringService.
  */
 @Composable
-fun CameraPreviewScreen(driverId: String) {
+fun CameraPreviewScreen(@Suppress("UNUSED_PARAMETER") driverId: String) {
     val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
     val state by FatigueMonitoringService.state.collectAsState()
 
     val requiredPermissions = remember {
@@ -102,20 +87,10 @@ fun CameraPreviewScreen(driverId: String) {
         }
     }
 
-    val detector = remember {
-        val options = FaceDetectorOptions.Builder()
-            .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
-            .setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_ALL)
-            .build()
-        FaceDetection.getClient(options)
-    }
-
-    val analyzerExecutor = remember { Executors.newSingleThreadExecutor() }
-
     DisposableEffect(Unit) {
         onDispose {
-            analyzerExecutor.shutdown()
-            detector.close()
+            // Detach visual preview ONLY — service keeps running CameraX ImageAnalysis.
+            FatigueMonitoringService.detachPreview()
         }
     }
 
@@ -143,61 +118,17 @@ fun CameraPreviewScreen(driverId: String) {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { ctx ->
-                    val previewView = PreviewView(ctx).apply {
+                    PreviewView(ctx).apply {
                         layoutParams = ViewGroup.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.MATCH_PARENT
                         )
                         scaleType = PreviewView.ScaleType.FILL_CENTER
+                        FatigueMonitoringService.attachPreview(surfaceProvider)
                     }
-
-                    val future = ProcessCameraProvider.getInstance(ctx)
-                    future.addListener({
-                        val provider = future.get()
-                        val preview = Preview.Builder().build().also {
-                            it.setSurfaceProvider(previewView.surfaceProvider)
-                        }
-                        val analysis = ImageAnalysis.Builder()
-                            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                            .build()
-
-                        analysis.setAnalyzer(analyzerExecutor) { imageProxy ->
-                            @OptIn(ExperimentalGetImage::class)
-                            val mediaImage = imageProxy.image
-                            if (mediaImage == null) {
-                                imageProxy.close()
-                                return@setAnalyzer
-                            }
-                            val inputImage = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
-                            detector.process(inputImage)
-                                .addOnSuccessListener { faces ->
-                                    if (faces.isEmpty()) {
-                                        FatigueMonitoringService.forwardFaceSample(FaceSample.NoFaceDetected)
-                                    } else {
-                                        val face = faces.first()
-                                        FatigueMonitoringService.forwardFaceSample(
-                                            FaceSample.FaceMetrics(
-                                                leftEyeOpenProb = face.leftEyeOpenProbability,
-                                                rightEyeOpenProb = face.rightEyeOpenProbability,
-                                                headEulerAngleX = face.headEulerAngleX
-                                            )
-                                        )
-                                    }
-                                }
-                                .addOnCompleteListener {
-                                    imageProxy.close()
-                                }
-                        }
-
-                        try {
-                            provider.unbindAll()
-                            provider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_FRONT_CAMERA, preview, analysis)
-                        } catch (e: Exception) {
-                            if (BuildConfig.DEBUG) Log.e("CameraPreview", "Camera bind failed", e)
-                        }
-                    }, ContextCompat.getMainExecutor(ctx))
-
-                    previewView
+                },
+                update = { previewView ->
+                    FatigueMonitoringService.attachPreview(previewView.surfaceProvider)
                 }
             )
         } else {

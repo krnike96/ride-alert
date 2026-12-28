@@ -5,6 +5,8 @@ import android.content.SharedPreferences
 import android.util.Log
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import com.example.ridealert.data.DriverProfile
+import com.google.gson.Gson
 import java.util.UUID
 
 /**
@@ -63,6 +65,19 @@ class SessionManager(context: Context) {
 
     fun getEmployeeCode(): String? = sharedPreferences.getString(KEY_EMPLOYEE_CODE, null)
 
+    fun saveCachedProfile(profile: DriverProfile) {
+        sharedPreferences.edit().putString(KEY_CACHED_PROFILE, Gson().toJson(profile)).apply()
+    }
+
+    fun getCachedProfile(): DriverProfile? {
+        val raw = sharedPreferences.getString(KEY_CACHED_PROFILE, null) ?: return null
+        return try {
+            Gson().fromJson(raw, DriverProfile::class.java)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun getOrCreateDeviceIdentifier(): String {
         val existing = sharedPreferences.getString(KEY_DEVICE_ID, null)
         if (!existing.isNullOrBlank()) return existing
@@ -84,6 +99,7 @@ class SessionManager(context: Context) {
         private const val KEY_REFRESH_TOKEN = "refresh_token"
         private const val KEY_DRIVER_ID = "driver_id"
         private const val KEY_EMPLOYEE_CODE = "employee_code"
+        private const val KEY_CACHED_PROFILE = "cached_profile"
         private const val KEY_DEVICE_ID = "device_identifier"
     }
 }
