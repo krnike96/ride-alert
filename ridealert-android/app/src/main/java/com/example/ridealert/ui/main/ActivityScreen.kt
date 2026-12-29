@@ -16,27 +16,22 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudQueue
 import androidx.compose.material.icons.outlined.DirectionsCar
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.WarningAmber
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SecondaryTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import com.example.ridealert.data.local.AppDatabase
 import com.example.ridealert.data.local.FatigueEventEntity
 import com.example.ridealert.data.local.TripEntity
@@ -47,7 +42,6 @@ import com.example.ridealert.ui.components.SectionCard
 import com.example.ridealert.ui.components.StatusPill
 import com.example.ridealert.ui.components.StatusTone
 import com.example.ridealert.ui.components.SyncBadge
-import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
@@ -90,26 +84,21 @@ private fun formatTripDuration(startIso: String, endIso: String?): String {
 }
 
 @Composable
-fun ActivityScreen() {
+fun ActivityScreen(driverId: String) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var selectedTab by remember { mutableIntStateOf(0) }
-    var trips by remember { mutableStateOf<List<TripEntity>>(emptyList()) }
-    var recentEvents by remember { mutableStateOf<List<FatigueEventEntity>>(emptyList()) }
-    var pendingCount by remember { mutableIntStateOf(0) }
+    val db = remember { AppDatabase.getDatabase(context) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
 
-    fun loadLocalHistory() {
-        scope.launch {
-            val db = AppDatabase.getDatabase(context)
-            trips = db.tripDao().getRecentTrips()
-            recentEvents = db.fatigueEventDao().getRecentEvents()
-            pendingCount = db.fatigueEventDao().countPending()
-        }
-    }
-
-    LaunchedEffect(Unit) {
-        loadLocalHistory()
-    }
+    val trips by remember(driverId) { db.tripDao().observeRecentTripsForDriver(driverId) }
+        .collectAsState(initial = emptyList())
+    val recentEvents by remember(driverId) { db.fatigueEventDao().observeRecentEventsForDriver(driverId) }
+        .collectAsState(initial = emptyList())
+    val totalTrips by remember(driverId) { db.tripDao().observeTripCountForDriver(driverId) }
+        .collectAsState(initial = 0)
+    val totalEvents by remember(driverId) { db.fatigueEventDao().observeEventCountForDriver(driverId) }
+        .collectAsState(initial = 0)
+    val pendingCount by remember(driverId) { db.fatigueEventDao().observePendingCountForDriver(driverId) }
+        .collectAsState(initial = 0)
 
     Column(
         modifier = Modifier
@@ -127,38 +116,25 @@ fun ActivityScreen() {
                 ),
             verticalArrangement = Arrangement.spacedBy(RideAlertSpacing.md)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Activity",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Text(
-                        text = "Local trips and safety events stored on this device",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                IconButton(onClick = { loadLocalHistory() }) {
-                    Icon(
-                        imageVector = Icons.Outlined.Refresh,
-                        contentDescription = "Refresh local activity",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+            Column {
+                Text(
+                    text = "Activity",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                Text(
+                    text = "Local trips and safety events stored on this device (latest 50 shown)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(RideAlertSpacing.sm)
             ) {
-                SummaryChip(label = "Trips", value = trips.size.toString(), modifier = Modifier.weight(1f))
-                SummaryChip(label = "Events", value = recentEvents.size.toString(), modifier = Modifier.weight(1f))
+                SummaryChip(label = "Trips", value = totalTrips.toString(), modifier = Modifier.weight(1f))
+                SummaryChip(label = "Events", value = totalEvents.toString(), modifier = Modifier.weight(1f))
                 SummaryChip(label = "Pending", value = pendingCount.toString(), modifier = Modifier.weight(1f))
             }
 
@@ -174,12 +150,12 @@ fun ActivityScreen() {
             Tab(
                 selected = selectedTab == 0,
                 onClick = { selectedTab = 0 },
-                text = { Text("Trips (${trips.size})") }
+                text = { Text("Trips ($totalTrips)") }
             )
             Tab(
                 selected = selectedTab == 1,
                 onClick = { selectedTab = 1 },
-                text = { Text("Safety Events (${recentEvents.size})") }
+                text = { Text("Safety Events ($totalEvents)") }
             )
         }
 
@@ -234,7 +210,7 @@ private fun SummaryChip(label: String, value: String, modifier: Modifier = Modif
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Spacer(modifier = Modifier.height(2.dp))
+        Spacer(modifier = Modifier.height(RideAlertSpacing.xs / 2))
         Text(
             text = value,
             style = MaterialTheme.typography.titleLarge.copy(fontFamily = RideAlertMonoStyle.fontFamily),
@@ -268,7 +244,7 @@ private fun TripHistoryCard(trip: TripEntity) {
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface
         )
-        Spacer(modifier = Modifier.height(2.dp))
+        Spacer(modifier = Modifier.height(RideAlertSpacing.xs / 2))
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
@@ -276,7 +252,8 @@ private fun TripHistoryCard(trip: TripEntity) {
             Text(
                 text = if (trip.endTimestampIso != null) "Ended ${formatIsoTimestamp(trip.endTimestampIso)}" else "Trip currently active",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f).padding(end = RideAlertSpacing.sm)
             )
             Text(
                 text = formatTripDuration(trip.startTimestampIso, trip.endTimestampIso),
@@ -316,7 +293,7 @@ private fun EventHistoryCard(event: FatigueEventEntity) {
             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
             color = MaterialTheme.colorScheme.onSurface
         )
-        Spacer(modifier = Modifier.height(2.dp))
+        Spacer(modifier = Modifier.height(RideAlertSpacing.xs / 2))
         Text(
             text = formatIsoTimestamp(event.eventTimestampIso),
             style = RideAlertMonoStyle,

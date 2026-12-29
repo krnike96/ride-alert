@@ -13,6 +13,7 @@ class DriftAnalyzer(
     private var lastGyroX: Float? = null
     private var lastGyroY: Float? = null
     private var lastEmitAt: Long = Long.MIN_VALUE / 2
+    private var lastEmitSeverity: FatigueLevel = FatigueLevel.NORMAL
 
     fun analyze(sample: ImuSample): DetectionSignal? {
         val now = clock.nowMillis()
@@ -20,10 +21,6 @@ class DriftAnalyzer(
         val prevY = lastGyroY
         lastGyroX = sample.gyroX
         lastGyroY = sample.gyroY
-
-        if (now - lastEmitAt < config.motionDebounceMs) {
-            return null
-        }
 
         val gForce = sqrt(
             (sample.accelX * sample.accelX + sample.accelY * sample.accelY + sample.accelZ * sample.accelZ).toDouble()
@@ -57,11 +54,16 @@ class DriftAnalyzer(
             }
 
             else -> null
+        } ?: return null
+
+        val inDebounce = (now - lastEmitAt) < config.motionDebounceMs
+        // CRITICAL always preempts an active WARNING debounce window.
+        if (inDebounce && !(signal.severity == FatigueLevel.CRITICAL && lastEmitSeverity != FatigueLevel.CRITICAL)) {
+            return null
         }
 
-        if (signal != null) {
-            lastEmitAt = now
-        }
+        lastEmitAt = now
+        lastEmitSeverity = signal.severity
         return signal
     }
 
@@ -74,5 +76,6 @@ class DriftAnalyzer(
         lastGyroX = null
         lastGyroY = null
         lastEmitAt = Long.MIN_VALUE / 2
+        lastEmitSeverity = FatigueLevel.NORMAL
     }
 }

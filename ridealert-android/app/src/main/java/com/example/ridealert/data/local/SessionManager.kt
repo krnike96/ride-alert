@@ -5,8 +5,10 @@ import android.content.SharedPreferences
 import android.util.Log
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import com.example.ridealert.BuildConfig
 import com.example.ridealert.data.DriverProfile
 import com.google.gson.Gson
+import java.security.KeyStore
 import java.util.UUID
 
 /**
@@ -15,15 +17,29 @@ import java.util.UUID
  */
 class SessionManager(context: Context) {
 
-    private val sharedPreferences: SharedPreferences = createEncryptedPrefs(context)
+    private val sharedPreferences: SharedPreferences = createEncryptedPrefs(context.applicationContext)
 
     private fun createEncryptedPrefs(context: Context): SharedPreferences {
         return try {
             buildEncryptedPrefs(context)
         } catch (e: Exception) {
-            Log.w("SessionManager", "EncryptedSharedPreferences corrupt; resetting secure store", e)
-            context.deleteSharedPreferences(PREFS_NAME)
+            if (BuildConfig.DEBUG) Log.w("SessionManager", "EncryptedSharedPreferences corrupt; resetting secure store", e)
+            resetCorruptStore(context)
             buildEncryptedPrefs(context)
+        }
+    }
+
+    private fun resetCorruptStore(context: Context) {
+        try {
+            context.deleteSharedPreferences(PREFS_NAME)
+        } catch (_: Exception) {
+        }
+        try {
+            val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            if (ks.containsAlias(MasterKey.DEFAULT_MASTER_KEY_ALIAS)) {
+                ks.deleteEntry(MasterKey.DEFAULT_MASTER_KEY_ALIAS)
+            }
+        } catch (_: Exception) {
         }
     }
 
@@ -66,13 +82,13 @@ class SessionManager(context: Context) {
     fun getEmployeeCode(): String? = sharedPreferences.getString(KEY_EMPLOYEE_CODE, null)
 
     fun saveCachedProfile(profile: DriverProfile) {
-        sharedPreferences.edit().putString(KEY_CACHED_PROFILE, Gson().toJson(profile)).apply()
+        sharedPreferences.edit().putString(KEY_CACHED_PROFILE, gson.toJson(profile)).apply()
     }
 
     fun getCachedProfile(): DriverProfile? {
         val raw = sharedPreferences.getString(KEY_CACHED_PROFILE, null) ?: return null
         return try {
-            Gson().fromJson(raw, DriverProfile::class.java)
+            gson.fromJson(raw, DriverProfile::class.java)
         } catch (_: Exception) {
             null
         }
@@ -90,7 +106,7 @@ class SessionManager(context: Context) {
 
     fun clearSession() {
         val deviceId = getOrCreateDeviceIdentifier()
-        sharedPreferences.edit().clear().putString(KEY_DEVICE_ID, deviceId).apply()
+        sharedPreferences.edit().clear().putString(KEY_DEVICE_ID, deviceId).commit()
     }
 
     companion object {
@@ -101,5 +117,6 @@ class SessionManager(context: Context) {
         private const val KEY_EMPLOYEE_CODE = "employee_code"
         private const val KEY_CACHED_PROFILE = "cached_profile"
         private const val KEY_DEVICE_ID = "device_identifier"
+        private val gson = Gson()
     }
 }

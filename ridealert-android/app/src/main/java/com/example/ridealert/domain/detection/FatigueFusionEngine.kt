@@ -25,6 +25,7 @@ class FatigueFusionEngine(
     private var lastFacialWarningAt: Long? = null
     private var lastMotionWarningAt: Long? = null
 
+    @Synchronized
     fun onLightConditionChanged(condition: LightCondition) {
         if (state.lightCondition != condition) {
             state = state.copy(lightCondition = condition)
@@ -77,7 +78,7 @@ class FatigueFusionEngine(
 
     @Synchronized
     fun onSustainedEyesOpen(): FusionState {
-        // Never silently clear a CRITICAL alarm — driver must acknowledge explicitly.
+        // Never silently clear a CRITICAL alarm: driver must acknowledge explicitly.
         if (state.level == FatigueLevel.WARNING && !state.alarmRequiresManualAck) {
             state = state.copy(level = FatigueLevel.NORMAL, lastReason = null)
         }

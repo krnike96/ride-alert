@@ -26,6 +26,7 @@ class MotionAndLightSensorSource(
     private var az = 0f
     private var gx = 0f
     private var gy = 0f
+    private var lastLightCondition: LightCondition? = null
 
     fun start() {
         accelerometer?.let { sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL) }
@@ -53,7 +54,11 @@ class MotionAndLightSensorSource(
             }
 
             Sensor.TYPE_LIGHT -> {
-                onLightChanged(lightClassifier.onAmbientLux(event.values[0]))
+                val next = lightClassifier.onAmbientLux(event.values[0])
+                if (next != lastLightCondition) {
+                    lastLightCondition = next
+                    onLightChanged(next)
+                }
             }
         }
     }

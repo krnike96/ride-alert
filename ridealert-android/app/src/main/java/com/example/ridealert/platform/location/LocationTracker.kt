@@ -53,5 +53,6 @@ class LocationTracker(context: Context) {
         if (!started) return
         started = false
         client.removeLocationUpdates(callback)
+        _location.value = null
     }
 }

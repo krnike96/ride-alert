@@ -74,15 +74,19 @@ class DetectionEngineTest {
         val warn = analyzer.analyze(ImuSample(16.0f, 0f, 0f, 0f, 0f))
         assertEquals(FatigueLevel.WARNING, warn?.severity)
 
-        // Immediately afterwards within 2s debounce -> suppressed
+        // Another WARNING within 2s debounce -> suppressed
         now = 13_000L
-        assertNull(analyzer.analyze(ImuSample(30.0f, 0f, 0f, 0f, 0f)))
+        assertNull(analyzer.analyze(ImuSample(17.0f, 0f, 0f, 0f, 0f)))
 
-        // After debounce -> high-G impact triggers CRITICAL
-        now = 15_000L
-        val crit = analyzer.analyze(ImuSample(26.0f, 0f, 0f, 0f, 0f))
+        // CRITICAL impact during WARNING debounce -> MUST preempt immediately
+        now = 13_200L
+        val crit = analyzer.analyze(ImuSample(30.0f, 0f, 0f, 0f, 0f))
         assertEquals(FatigueLevel.CRITICAL, crit?.severity)
         assertEquals("IMPACT_OR_FALL", crit?.reason)
+
+        // Duplicate CRITICAL within debounce -> suppressed
+        now = 13_500L
+        assertNull(analyzer.analyze(ImuSample(30.0f, 0f, 0f, 0f, 0f)))
     }
 
     @Test

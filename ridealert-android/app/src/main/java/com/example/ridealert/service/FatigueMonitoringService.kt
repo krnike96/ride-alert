@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.camera.core.CameraSelector
@@ -18,6 +19,7 @@ import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
 import com.example.ridealert.BuildConfig
@@ -27,6 +29,7 @@ import com.example.ridealert.data.local.FatigueEventEntity
 import com.example.ridealert.data.local.SessionManager
 import com.example.ridealert.data.local.TripEntity
 import com.example.ridealert.data.worker.FatigueSyncWorker
+import com.example.ridealert.domain.detection.Clock
 import com.example.ridealert.domain.detection.DetectionConfig
 import com.example.ridealert.domain.detection.DetectionSignal
 import com.example.ridealert.domain.detection.DriftAnalyzer
@@ -44,12 +47,13 @@ import com.google.mlkit.vision.face.FaceDetection
 import com.google.mlkit.vision.face.FaceDetector
 import com.google.mlkit.vision.face.FaceDetectorOptions
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -58,10 +62,12 @@ import java.util.TimeZone
 import java.util.UUID
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
 
 data class MonitoringState(
     val isMonitoring: Boolean = false,
     val clientTripId: String? = null,
+    val lastCompletedTripId: String? = null,
     val fatigueLevel: FatigueLevel = FatigueLevel.NORMAL,
     val lightCondition: LightCondition = LightCondition.NORMAL,
     val alarmRequiresManualAck: Boolean = false,
@@ -70,18 +76,20 @@ data class MonitoringState(
 )
 
 /**
- * Owns the ENTIRE monitoring pipeline: CameraX + ML Kit, IMU/light sensors, GPS,
+ * Owns the monitoring pipeline: CameraX + ML Kit, IMU/light sensors, GPS,
  * fusion state machine, alerting, and offline Room persistence.
- * Extends LifecycleService so eye-closure monitoring keeps running across tab switches and backgrounding.
  */
 class FatigueMonitoringService : LifecycleService() {
 
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val dbExecutor: ExecutorService = Executors.newSingleThreadExecutor()
+    private val serviceScope = CoroutineScope(SupervisorJob() + dbExecutor.asCoroutineDispatcher())
+    private val monotonicClock = Clock { SystemClock.elapsedRealtime() }
     private val config = DetectionConfig()
-    private val eyeAnalyzer = EyeClosureAnalyzer(config)
-    private val driftAnalyzer = DriftAnalyzer(config)
+    private val eyeAnalyzer = EyeClosureAnalyzer(config, monotonicClock)
+    private val driftAnalyzer = DriftAnalyzer(config, monotonicClock)
     private val lightClassifier = LightConditionClassifier(config)
-    private val fusionEngine = FatigueFusionEngine(config)
+    private val fusionEngine = FatigueFusionEngine(config, monotonicClock)
+    private val sessionGeneration = AtomicLong(0L)
 
     private lateinit var alertController: AlertController
     private lateinit var locationTracker: LocationTracker
@@ -95,6 +103,7 @@ class FatigueMonitoringService : LifecycleService() {
     private var previewUseCase: Preview? = null
     private var analysisUseCase: ImageAnalysis? = null
     private var pendingSurfaceProvider: Preview.SurfaceProvider? = null
+    private var currentDriverId: String? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -113,14 +122,17 @@ class FatigueMonitoringService : LifecycleService() {
             context = this,
             lightClassifier = lightClassifier,
             onImuSample = { sample ->
-                driftAnalyzer.analyze(sample)?.let { handleSignal(it) }
+                if (_state.value.isMonitoring) {
+                    driftAnalyzer.analyze(sample)?.let { handleSignal(it) }
+                }
             },
             onLightChanged = { condition ->
                 fusionEngine.onLightConditionChanged(condition)
-                _state.value = _state.value.copy(lightCondition = condition)
+                _state.update { it.copy(lightCondition = condition) }
             }
         )
-        createNotificationChannel()
+        createNotificationChannels()
+        refreshPendingCountAsync()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -129,8 +141,13 @@ class FatigueMonitoringService : LifecycleService() {
             ACTION_START -> startMonitoring()
             ACTION_STOP -> stopMonitoring()
             ACTION_ACK_ALARM -> acknowledgeAlarm()
+            null -> {
+                if (!_state.value.isMonitoring) {
+                    stopSelf()
+                }
+            }
         }
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     override fun onDestroy() {
@@ -139,31 +156,35 @@ class FatigueMonitoringService : LifecycleService() {
         sensorSource.stop()
         locationTracker.stop()
         analyzerExecutor.shutdown()
-        faceDetector.close()
+        try {
+            faceDetector.close()
+        } catch (_: Exception) {
+        }
         activeInstance = null
         serviceScope.cancel()
+        dbExecutor.shutdown()
         super.onDestroy()
     }
 
     private fun startMonitoring() {
         if (_state.value.isMonitoring) return
-        val driverId = sessionManager.getDriverId() ?: run {
+        val driverId = sessionManager.getDriverId()
+        if (driverId.isNullOrBlank()) {
+            // Post notification briefly before stopping so startForegroundService() never throws.
+            safeStartForeground()
+            stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return
         }
 
-        val notification = buildNotification()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        if (!safeStartForeground()) {
+            stopSelf()
+            return
         }
 
+        val gen = sessionGeneration.incrementAndGet()
         activeInstance = this
+        currentDriverId = driverId
         eyeAnalyzer.reset()
         driftAnalyzer.reset()
 
@@ -171,17 +192,22 @@ class FatigueMonitoringService : LifecycleService() {
         val nowIso = utcIsoNow()
         val deviceId = sessionManager.getOrCreateDeviceIdentifier()
 
-        _state.value = MonitoringState(
-            isMonitoring = true,
-            clientTripId = clientTripId,
-            fatigueLevel = FatigueLevel.NORMAL,
-            lightCondition = lightClassifier.current
-        )
+        _state.update {
+            MonitoringState(
+                isMonitoring = true,
+                clientTripId = clientTripId,
+                lastCompletedTripId = null,
+                fatigueLevel = FatigueLevel.NORMAL,
+                lightCondition = lightClassifier.current,
+                pendingSyncCount = it.pendingSyncCount
+            )
+        }
 
         sensorSource.start()
         locationTracker.start()
         startCameraIfPermitted()
 
+        // Serialized single-thread executor preserves strict start -> event -> end ordering.
         serviceScope.launch {
             db.tripDao().upsert(
                 TripEntity(
@@ -193,8 +219,34 @@ class FatigueMonitoringService : LifecycleService() {
                     syncStatus = TripEntity.SYNC_PENDING_CREATE
                 )
             )
-            refreshPendingCount()
+            if (sessionGeneration.get() == gen) {
+                refreshPendingCount(driverId)
+            }
             FatigueSyncWorker.enqueue(applicationContext)
+        }
+    }
+
+    private fun safeStartForeground(): Boolean {
+        val notification = buildMonitoringNotification()
+        val hasCamera = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        val hasLocation = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            var type = 0
+            if (hasCamera) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+            if (hasLocation) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+            type
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && hasLocation) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+        } else {
+            0
+        }
+
+        return try {
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgsType)
+            true
+        } catch (e: SecurityException) {
+            if (BuildConfig.DEBUG) Log.e("MonitoringService", "Foreground service permission denied", e)
+            false
         }
     }
 
@@ -205,7 +257,12 @@ class FatigueMonitoringService : LifecycleService() {
         val future = ProcessCameraProvider.getInstance(this)
         future.addListener({
             if (!_state.value.isMonitoring) return@addListener
-            val provider = future.get()
+            val provider = try {
+                future.get()
+            } catch (e: Exception) {
+                if (BuildConfig.DEBUG) Log.e("MonitoringService", "Camera provider init failed", e)
+                return@addListener
+            }
             cameraProvider = provider
 
             val preview = Preview.Builder().build().also {
@@ -227,24 +284,32 @@ class FatigueMonitoringService : LifecycleService() {
                     imageProxy.close()
                     return@setAnalyzer
                 }
-                val inputImage = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
-                faceDetector.process(inputImage)
-                    .addOnSuccessListener { faces ->
-                        val sample = if (faces.isEmpty()) {
-                            FaceSample.NoFaceDetected
-                        } else {
-                            val face = faces.first()
-                            FaceSample.FaceMetrics(
-                                leftEyeOpenProb = face.leftEyeOpenProbability,
-                                rightEyeOpenProb = face.rightEyeOpenProbability,
-                                headEulerAngleX = face.headEulerAngleX
-                            )
+                try {
+                    val inputImage = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
+                    faceDetector.process(inputImage)
+                        .addOnSuccessListener { faces ->
+                            val sample = if (faces.isEmpty()) {
+                                FaceSample.NoFaceDetected
+                            } else {
+                                val face = faces.first()
+                                FaceSample.FaceMetrics(
+                                    leftEyeOpenProb = face.leftEyeOpenProbability,
+                                    rightEyeOpenProb = face.rightEyeOpenProbability,
+                                    headEulerAngleX = face.headEulerAngleX
+                                )
+                            }
+                            onFaceSample(sample)
                         }
-                        onFaceSample(sample)
-                    }
-                    .addOnCompleteListener {
-                        imageProxy.close()
-                    }
+                        .addOnFailureListener { e ->
+                            if (BuildConfig.DEBUG) Log.w("MonitoringService", "Face detection failed", e)
+                        }
+                        .addOnCompleteListener {
+                            imageProxy.close()
+                        }
+                } catch (e: Exception) {
+                    imageProxy.close()
+                    if (BuildConfig.DEBUG) Log.w("MonitoringService", "Frame analysis failed", e)
+                }
             }
             analysisUseCase = analysis
 
@@ -258,6 +323,10 @@ class FatigueMonitoringService : LifecycleService() {
     }
 
     private fun stopCamera() {
+        try {
+            analysisUseCase?.clearAnalyzer()
+        } catch (_: Exception) {
+        }
         try {
             cameraProvider?.unbindAll()
         } catch (_: Exception) {
@@ -288,24 +357,36 @@ class FatigueMonitoringService : LifecycleService() {
         val signal = eyeAnalyzer.analyze(sample)
         if (signal != null) {
             handleSignal(signal)
-        } else if (eyeAnalyzer.hasSustainedOpen) {
+        } else if (eyeAnalyzer.hasSustainedOpen && _state.value.fatigueLevel == FatigueLevel.WARNING) {
             val next = fusionEngine.onSustainedEyesOpen()
-            _state.value = _state.value.copy(
-                fatigueLevel = next.level,
-                lastReason = next.lastReason
-            )
+            _state.update {
+                it.copy(
+                    fatigueLevel = next.level,
+                    lastReason = next.lastReason
+                )
+            }
         }
     }
 
     private fun stopMonitoring() {
         val currentTripId = _state.value.clientTripId
+        val stopGen = sessionGeneration.incrementAndGet()
+        val driverId = currentDriverId ?: sessionManager.getDriverId()
+
         stopCamera()
         alertController.stopAlarm()
+        cancelCriticalNotification()
         sensorSource.stop()
         locationTracker.stop()
         fusionEngine.acknowledgeCriticalAlarm()
 
-        _state.value = MonitoringState(isMonitoring = false)
+        // Preserve pendingSyncCount so Readiness badge stays accurate immediately after stopping.
+        _state.update {
+            MonitoringState(
+                isMonitoring = false,
+                pendingSyncCount = it.pendingSyncCount
+            )
+        }
 
         if (currentTripId != null) {
             val endIso = utcIsoNow()
@@ -317,9 +398,18 @@ class FatigueMonitoringService : LifecycleService() {
                     TripEntity.SYNC_PENDING_END
                 }
                 db.tripDao().markEnded(currentTripId, endIso, nextSync)
+                if (driverId != null) {
+                    refreshPendingCount(driverId)
+                }
+                // Signal UI only after endTimestamp is persisted in Room.
+                if (sessionGeneration.get() == stopGen) {
+                    _state.update { it.copy(lastCompletedTripId = currentTripId) }
+                }
                 FatigueSyncWorker.enqueue(applicationContext)
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
+                if (sessionGeneration.get() == stopGen && !_state.value.isMonitoring) {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                }
             }
         } else {
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -329,34 +419,45 @@ class FatigueMonitoringService : LifecycleService() {
 
     private fun acknowledgeAlarm() {
         alertController.stopAlarm()
+        cancelCriticalNotification()
         val next = fusionEngine.acknowledgeCriticalAlarm()
-        _state.value = _state.value.copy(
-            fatigueLevel = next.level,
-            alarmRequiresManualAck = false,
-            lastReason = null
-        )
+        _state.update {
+            it.copy(
+                fatigueLevel = next.level,
+                alarmRequiresManualAck = false,
+                lastReason = null
+            )
+        }
     }
 
     private fun handleSignal(signal: DetectionSignal) {
+        val current = _state.value
+        if (!current.isMonitoring) return
+        val tripId = current.clientTripId ?: return
+        val driverId = currentDriverId ?: return
+
         val next = fusionEngine.ingest(signal)
-        _state.value = _state.value.copy(
-            fatigueLevel = next.level,
-            lightCondition = next.lightCondition,
-            alarmRequiresManualAck = next.alarmRequiresManualAck,
-            lastReason = next.lastReason
-        )
+        _state.update {
+            it.copy(
+                fatigueLevel = next.level,
+                lightCondition = next.lightCondition,
+                alarmRequiresManualAck = next.alarmRequiresManualAck,
+                lastReason = next.lastReason
+            )
+        }
 
         if (next.level == FatigueLevel.CRITICAL) {
             alertController.startCriticalAlarm()
+            postCriticalNotification(next.lastReason ?: "Fatigue detected")
         }
 
-        val tripId = _state.value.clientTripId ?: return
         val loc = locationTracker.location.value
         val eventEntity = FatigueEventEntity(
             clientEventId = UUID.randomUUID().toString(),
             clientTripId = tripId,
             eventTimestampIso = utcIsoNow(),
-            fatigueLevel = signal.severity.name,
+            // Persist escalated fusion level so a 3rd WARNING escalated to CRITICAL syncs as CRITICAL.
+            fatigueLevel = next.level.name,
             primarySignal = next.primarySignal.name,
             lightCondition = next.lightCondition.name,
             eyeClosureScore = if (signal.source.name == "FACIAL") signal.score else null,
@@ -367,28 +468,44 @@ class FatigueMonitoringService : LifecycleService() {
         )
         serviceScope.launch {
             db.fatigueEventDao().insertEvent(eventEntity)
-            refreshPendingCount()
+            refreshPendingCount(driverId)
             FatigueSyncWorker.enqueue(applicationContext)
         }
     }
 
-    private suspend fun refreshPendingCount() {
-        val count = db.fatigueEventDao().countPending()
-        _state.value = _state.value.copy(pendingSyncCount = count)
-    }
-
-    private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "RideAlert Active Monitoring",
-                NotificationManager.IMPORTANCE_LOW
-            )
-            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+    private fun refreshPendingCountAsync() {
+        val driverId = sessionManager.getDriverId() ?: return
+        serviceScope.launch {
+            refreshPendingCount(driverId)
         }
     }
 
-    private fun buildNotification(): Notification {
+    private suspend fun refreshPendingCount(driverId: String) {
+        val count = db.fatigueEventDao().countPendingForDriver(driverId)
+        _state.update { it.copy(pendingSyncCount = count) }
+    }
+
+    private fun createNotificationChannels() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val manager = getSystemService(NotificationManager::class.java)
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    CHANNEL_ID,
+                    "RideAlert Active Monitoring",
+                    NotificationManager.IMPORTANCE_LOW
+                )
+            )
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    CRITICAL_CHANNEL_ID,
+                    "RideAlert Critical Fatigue Alerts",
+                    NotificationManager.IMPORTANCE_HIGH
+                )
+            )
+        }
+    }
+
+    private fun buildMonitoringNotification(): Notification {
         val openIntent = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE
@@ -400,12 +517,39 @@ class FatigueMonitoringService : LifecycleService() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("RideAlert Monitoring Active")
-            .setContentText("Eye-closure & motion detection running.")
+            .setContentText("Eye-closure and motion detection running.")
             .setSmallIcon(android.R.drawable.ic_menu_camera)
             .setContentIntent(openIntent)
             .setOngoing(true)
             .addAction(0, "Stop Driving", stopIntent)
             .build()
+    }
+
+    private fun postCriticalNotification(reason: String) {
+        val openIntent = PendingIntent.getActivity(
+            this, 2, Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val notification = NotificationCompat.Builder(this, CRITICAL_CHANNEL_ID)
+            .setContentTitle("CRITICAL FATIGUE ALERT")
+            .setContentText("$reason. Pull over safely.")
+            .setSmallIcon(android.R.drawable.ic_dialog_alert)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setContentIntent(openIntent)
+            .setOngoing(true)
+            .build()
+        try {
+            getSystemService(NotificationManager::class.java).notify(CRITICAL_NOTIFICATION_ID, notification)
+        } catch (_: SecurityException) {
+        }
+    }
+
+    private fun cancelCriticalNotification() {
+        try {
+            getSystemService(NotificationManager::class.java).cancel(CRITICAL_NOTIFICATION_ID)
+        } catch (_: Exception) {
+        }
     }
 
     private fun utcIsoNow(): String {
@@ -416,7 +560,9 @@ class FatigueMonitoringService : LifecycleService() {
 
     companion object {
         const val CHANNEL_ID = "ridealert_monitoring"
+        const val CRITICAL_CHANNEL_ID = "ridealert_critical_alerts"
         const val NOTIFICATION_ID = 1001
+        const val CRITICAL_NOTIFICATION_ID = 1002
         const val ACTION_START = "com.example.ridealert.action.START"
         const val ACTION_STOP = "com.example.ridealert.action.STOP"
         const val ACTION_ACK_ALARM = "com.example.ridealert.action.ACK_ALARM"
@@ -433,6 +579,10 @@ class FatigueMonitoringService : LifecycleService() {
 
         fun detachPreview(surfaceProvider: Preview.SurfaceProvider? = null) {
             activeInstance?.clearPreviewSurfaceIfCurrent(surfaceProvider)
+        }
+
+        fun clearLastCompletedTrip() {
+            _state.update { it.copy(lastCompletedTripId = null) }
         }
 
         fun start(context: Context) {

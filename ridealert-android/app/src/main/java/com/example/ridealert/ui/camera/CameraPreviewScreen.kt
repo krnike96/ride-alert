@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorManager
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
@@ -14,6 +15,7 @@ import android.provider.Settings
 import android.view.ViewGroup
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.Preview
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -58,22 +60,28 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.example.ridealert.data.local.AppDatabase
 import com.example.ridealert.data.local.TripEntity
 import com.example.ridealert.domain.detection.FatigueLevel
 import com.example.ridealert.domain.detection.LightCondition
 import com.example.ridealert.service.FatigueMonitoringService
-import com.example.ridealert.theme.AlertRed
 import com.example.ridealert.theme.DeepSlate
 import com.example.ridealert.theme.PureWhite
 import com.example.ridealert.theme.RideAlertMonoStyle
@@ -90,6 +98,9 @@ import com.example.ridealert.ui.components.SyncBadge
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
+
+// Darker high-contrast critical alert background (>= 5.6:1 contrast with white text).
+private val CriticalAlertBg = Color(0xFFA62C26)
 
 private data class PostTripSummary(
     val clientTripId: String,
@@ -143,11 +154,12 @@ private fun formatDurationLabel(startIso: String?, endIso: String?): String {
 
 /**
  * Pure presentation layer: only attaches/detaches the optional camera preview surface.
- * Eye-closure + motion + light + GPS detection all run inside FatigueMonitoringService.
+ * Eye-closure, motion, light, and GPS detection all run inside FatigueMonitoringService.
  */
 @Composable
 fun CameraPreviewScreen(@Suppress("UNUSED_PARAMETER") driverId: String) {
     val context = LocalContext.current
+    val view = LocalView.current
     val state by FatigueMonitoringService.state.collectAsState()
 
     val requiredPermissions = remember {
@@ -162,7 +174,9 @@ fun CameraPreviewScreen(@Suppress("UNUSED_PARAMETER") driverId: String) {
     }
 
     fun checkCamera() = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-    fun checkLocation() = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    fun checkFineLocation() = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    fun checkCoarseOnly() = !checkFineLocation() &&
+        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
     fun checkNotifications() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
     } else {
@@ -170,51 +184,83 @@ fun CameraPreviewScreen(@Suppress("UNUSED_PARAMETER") driverId: String) {
     }
 
     var hasCamera by remember { mutableStateOf(checkCamera()) }
-    var hasLocation by remember { mutableStateOf(checkLocation()) }
+    var hasLocation by remember { mutableStateOf(checkFineLocation()) }
+    var coarseOnlyLocation by remember { mutableStateOf(checkCoarseOnly()) }
     var hasNotifications by remember { mutableStateOf(checkNotifications()) }
-    var permissionRequestedOnce by remember { mutableStateOf(false) }
+    var permissionRequestedOnce by rememberSaveable { mutableStateOf(false) }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        hasCamera = checkCamera()
+        hasLocation = checkFineLocation()
+        coarseOnlyLocation = checkCoarseOnly()
+        hasNotifications = checkNotifications()
+    }
 
     val sensorManager = remember { context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager }
-    val hasMotionSensor = remember { sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) != null }
+    val hasAccel = remember { sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) != null }
+    val hasGyro = remember { sensorManager?.getDefaultSensor(Sensor.TYPE_GYROSCOPE) != null }
     val hasLightSensor = remember { sensorManager?.getDefaultSensor(Sensor.TYPE_LIGHT) != null }
-    val isOnline = remember(state.isMonitoring, state.pendingSyncCount) { isNetworkConnected(context) }
 
-    var wasMonitoring by remember { mutableStateOf(state.isMonitoring) }
-    var lastTripId by remember { mutableStateOf(state.clientTripId) }
-    var postTripSummary by remember { mutableStateOf<PostTripSummary?>(null) }
+    var isOnline by remember { mutableStateOf(isNetworkConnected(context)) }
+    DisposableEffect(context) {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                isOnline = true
+            }
 
-    LaunchedEffect(state.isMonitoring, state.clientTripId) {
-        if (state.isMonitoring && !state.clientTripId.isNullOrBlank()) {
-            lastTripId = state.clientTripId
-            wasMonitoring = true
-        } else if (wasMonitoring && !state.isMonitoring) {
-            wasMonitoring = false
-            val completedTripId = lastTripId
-            if (!completedTripId.isNullOrBlank()) {
-                val db = AppDatabase.getDatabase(context)
-                val trip = db.tripDao().findById(completedTripId)
-                val events = db.fatigueEventDao().getRecentEvents()
-                    .filter { it.clientTripId == completedTripId }
-                val warningCount = events.count { it.fatigueLevel == "WARNING" }
-                val criticalCount = events.count { it.fatigueLevel == "CRITICAL" }
-                val unsyncedEvents = events.count { !it.synced }
-                postTripSummary = PostTripSummary(
-                    clientTripId = completedTripId,
-                    durationLabel = formatDurationLabel(trip?.startTimestampIso, trip?.endTimestampIso),
-                    warningCount = warningCount,
-                    criticalCount = criticalCount,
-                    tripSynced = trip?.syncStatus == TripEntity.SYNC_SYNCED,
-                    unsyncedEventCount = unsyncedEvents
-                )
+            override fun onLost(network: Network) {
+                isOnline = isNetworkConnected(context)
             }
         }
+        try {
+            cm?.registerDefaultNetworkCallback(callback)
+        } catch (_: Exception) {
+        }
+        onDispose {
+            try {
+                cm?.unregisterNetworkCallback(callback)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    // Keep screen awake only while actively monitoring.
+    DisposableEffect(state.isMonitoring) {
+        val previous = view.keepScreenOn
+        if (state.isMonitoring) {
+            view.keepScreenOn = true
+        }
+        onDispose {
+            view.keepScreenOn = previous
+        }
+    }
+
+    var postTripSummary by remember { mutableStateOf<PostTripSummary?>(null) }
+
+    // Wait for FatigueMonitoringService to emit lastCompletedTripId AFTER markEnded() writes Room.
+    LaunchedEffect(state.lastCompletedTripId) {
+        val completedTripId = state.lastCompletedTripId ?: return@LaunchedEffect
+        val db = AppDatabase.getDatabase(context)
+        val trip = db.tripDao().findById(completedTripId)
+        val events = db.fatigueEventDao().getEventsForTrip(completedTripId)
+        postTripSummary = PostTripSummary(
+            clientTripId = completedTripId,
+            durationLabel = formatDurationLabel(trip?.startTimestampIso, trip?.endTimestampIso),
+            warningCount = events.count { it.fatigueLevel == "WARNING" },
+            criticalCount = events.count { it.fatigueLevel == "CRITICAL" },
+            tripSynced = trip?.syncStatus == TripEntity.SYNC_SYNCED,
+            unsyncedEventCount = events.count { !it.synced }
+        )
+        FatigueMonitoringService.clearLastCompletedTrip()
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { grants ->
         hasCamera = grants[Manifest.permission.CAMERA] == true || checkCamera()
-        hasLocation = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true || checkLocation()
+        hasLocation = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true || checkFineLocation()
+        coarseOnlyLocation = checkCoarseOnly()
         hasNotifications = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             grants[Manifest.permission.POST_NOTIFICATIONS] == true || checkNotifications()
         } else {
@@ -230,13 +276,12 @@ fun CameraPreviewScreen(@Suppress("UNUSED_PARAMETER") driverId: String) {
         context.startActivity(intent)
     }
 
-    var attachedSurfaceProvider by remember { mutableStateOf<androidx.camera.core.Preview.SurfaceProvider?>(null) }
+    val surfaceHolder = remember { arrayOfNulls<Preview.SurfaceProvider>(1) }
 
     DisposableEffect(Unit) {
         onDispose {
-            // Detach only this view's surface provider so service keeps running CameraX ImageAnalysis.
-            FatigueMonitoringService.detachPreview(attachedSurfaceProvider)
-            attachedSurfaceProvider = null
+            FatigueMonitoringService.detachPreview(surfaceHolder[0])
+            surfaceHolder[0] = null
         }
     }
 
@@ -256,13 +301,12 @@ fun CameraPreviewScreen(@Suppress("UNUSED_PARAMETER") driverId: String) {
                         // COMPATIBLE (TextureView) avoids black SurfaceView z-order issues inside Compose overlays.
                         implementationMode = PreviewView.ImplementationMode.COMPATIBLE
                         scaleType = PreviewView.ScaleType.FILL_CENTER
-                        attachedSurfaceProvider = surfaceProvider
+                        surfaceHolder[0] = surfaceProvider
                         FatigueMonitoringService.attachPreview(surfaceProvider)
                     }
                 }
             )
 
-            // Top solid-scrim status strip (no blur or infinite animation)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -273,11 +317,11 @@ fun CameraPreviewScreen(@Suppress("UNUSED_PARAMETER") driverId: String) {
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(RideAlertSpacing.sm),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     val pillTone = when (state.fatigueLevel) {
-                        FatigueLevel.NORMAL -> StatusTone.AMBER
+                        FatigueLevel.NORMAL -> StatusTone.HEALTHY
                         FatigueLevel.WARNING -> StatusTone.AMBER
                         FatigueLevel.CRITICAL -> StatusTone.CRITICAL
                     }
@@ -287,23 +331,18 @@ fun CameraPreviewScreen(@Suppress("UNUSED_PARAMETER") driverId: String) {
                         FatigueLevel.CRITICAL -> "Critical Alert"
                     }
                     StatusPill(text = pillLabel, tone = pillTone)
+                    Spacer(modifier = Modifier.weight(1f))
                     SyncBadge(pendingCount = state.pendingSyncCount)
                 }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(RideAlertSpacing.sm)
-                ) {
-                    val isLowLight = state.lightCondition == LightCondition.LOW
-                    StatusPill(
-                        text = if (isLowLight) "Low-light fallback (motion primary)" else "Daylight dual signal",
-                        tone = StatusTone.NEUTRAL,
-                        icon = if (isLowLight) Icons.Outlined.Nightlight else Icons.Outlined.LightMode
-                    )
-                }
+                val isLowLight = state.lightCondition == LightCondition.LOW
+                StatusPill(
+                    text = if (isLowLight) "Low-light fallback (motion primary)" else "Daylight dual signal",
+                    tone = StatusTone.NEUTRAL,
+                    icon = if (isLowLight) Icons.Outlined.Nightlight else Icons.Outlined.LightMode
+                )
             }
 
-            // Bottom solid-scrim control bar
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -327,40 +366,45 @@ fun CameraPreviewScreen(@Suppress("UNUSED_PARAMETER") driverId: String) {
                 )
             }
 
-            // Static high-contrast critical alert (no flashing, manual acknowledgement required)
+            // Static high-contrast critical alert (scrollable message area so Acknowledge stays reachable).
             if (state.alarmRequiresManualAck) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(AlertRed)
+                        .background(CriticalAlertBg)
+                        .semantics { liveRegion = LiveRegionMode.Assertive }
                         .padding(RideAlertSpacing.xxl),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Spacer(modifier = Modifier.height(RideAlertSpacing.xl))
-
                     Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState()),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(RideAlertSpacing.lg)
+                        verticalArrangement = Arrangement.Center
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.ErrorOutline,
-                            contentDescription = null,
+                            contentDescription = "Critical fatigue alert",
                             tint = PureWhite,
                             modifier = Modifier.size(64.dp)
                         )
+                        Spacer(modifier = Modifier.height(RideAlertSpacing.lg))
                         Text(
                             text = "CRITICAL ALERT",
                             style = MaterialTheme.typography.displaySmall,
                             color = PureWhite,
                             textAlign = TextAlign.Center
                         )
+                        Spacer(modifier = Modifier.height(RideAlertSpacing.md))
                         Text(
                             text = state.lastReason ?: "Fatigue detected",
                             style = MaterialTheme.typography.headlineMedium,
                             color = PureWhite,
                             textAlign = TextAlign.Center
                         )
+                        Spacer(modifier = Modifier.height(RideAlertSpacing.md))
                         Text(
                             text = "Pull over safely when possible before acknowledging this alert.",
                             style = MaterialTheme.typography.bodyLarge,
@@ -368,6 +412,8 @@ fun CameraPreviewScreen(@Suppress("UNUSED_PARAMETER") driverId: String) {
                             textAlign = TextAlign.Center
                         )
                     }
+
+                    Spacer(modifier = Modifier.height(RideAlertSpacing.lg))
 
                     Button(
                         onClick = { FatigueMonitoringService.acknowledgeAlarm(context) },
@@ -391,7 +437,7 @@ fun CameraPreviewScreen(@Suppress("UNUSED_PARAMETER") driverId: String) {
         return
     }
 
-    // 2. Contextual Permission & Privacy Explainer (before raw OS dialogs)
+    // 2. Contextual Permission and Privacy Explainer (before raw OS dialogs)
     if (!hasRequiredPermissions) {
         Column(
             modifier = Modifier
@@ -414,6 +460,14 @@ fun CameraPreviewScreen(@Suppress("UNUSED_PARAMETER") driverId: String) {
                 )
             }
 
+            if (coarseOnlyLocation) {
+                StatusBanner(
+                    text = "Precise location is required for accurate incident coordinates. Enable 'Use precise location' in settings.",
+                    tone = StatusTone.AMBER,
+                    icon = Icons.Outlined.LocationOn
+                )
+            }
+
             SectionCard {
                 ReadinessRow(
                     title = "Camera",
@@ -424,7 +478,7 @@ fun CameraPreviewScreen(@Suppress("UNUSED_PARAMETER") driverId: String) {
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 ReadinessRow(
-                    title = "Location",
+                    title = "Precise location",
                     subtitle = "Attaches GPS coordinates to warning and critical fatigue events only.",
                     statusLabel = if (hasLocation) "Granted" else "Required",
                     tone = if (hasLocation) StatusTone.HEALTHY else StatusTone.AMBER,
@@ -462,7 +516,7 @@ fun CameraPreviewScreen(@Suppress("UNUSED_PARAMETER") driverId: String) {
         return
     }
 
-    // 3. Pre-Drive Readiness Screen (calm stationary light theme)
+    // 3. Pre-Drive Readiness Screen
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -471,23 +525,17 @@ fun CameraPreviewScreen(@Suppress("UNUSED_PARAMETER") driverId: String) {
             .padding(RideAlertSpacing.lg),
         verticalArrangement = Arrangement.spacedBy(RideAlertSpacing.lg)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Ready to drive",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Text(
-                    text = "Verify device readiness before starting your trip.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+        Column {
+            Text(
+                text = "Ready to drive",
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+            Text(
+                text = "Verify device readiness before starting your trip.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
 
         SyncBadge(pendingCount = state.pendingSyncCount)
@@ -534,15 +582,20 @@ fun CameraPreviewScreen(@Suppress("UNUSED_PARAMETER") driverId: String) {
                 onAction = if (hasNotifications) null else { { openAppSettings() } }
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            val allSensorsReady = hasAccel && hasGyro && hasLightSensor
             ReadinessRow(
                 title = "Motion and light sensors",
-                subtitle = when {
-                    hasMotionSensor && hasLightSensor -> "Accelerometer and ambient light detected"
-                    hasMotionSensor -> "Accelerometer detected (no light sensor)"
-                    else -> "Accelerometer unavailable on device"
+                subtitle = buildString {
+                    append(if (hasAccel) "Accelerometer" else "No accelerometer")
+                    append(if (hasGyro) ", gyroscope" else ", no gyroscope")
+                    append(if (hasLightSensor) ", light" else ", no light sensor")
                 },
-                statusLabel = if (hasMotionSensor) "Ready" else "Limited",
-                tone = if (hasMotionSensor) StatusTone.HEALTHY else StatusTone.AMBER,
+                statusLabel = when {
+                    allSensorsReady -> "Ready"
+                    hasAccel -> "Limited"
+                    else -> "Missing"
+                },
+                tone = if (allSensorsReady) StatusTone.HEALTHY else StatusTone.AMBER,
                 icon = Icons.Outlined.Sensors
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -570,7 +623,7 @@ fun CameraPreviewScreen(@Suppress("UNUSED_PARAMETER") driverId: String) {
         )
     }
 
-    // 4. Post-Trip Summary Dialog (from real local Room data)
+    // 4. Post-Trip Summary Dialog (from real local Room data for full trip)
     postTripSummary?.let { summary ->
         val hasPendingSync = !summary.tripSynced || summary.unsyncedEventCount > 0
         AlertDialog(
