@@ -914,11 +914,19 @@
   max-width: 430px;
 }
 
-/* Map Popup */
+/* Map Popup & Free OSM Tile Theming */
 .ra-map-popup {
   color: #0f172a;
   font-family: var(--font-sans);
   min-width: 210px;
+}
+
+.ra-map-light .leaflet-tile-pane {
+  filter: grayscale(0.22) saturate(0.85) brightness(1.02) contrast(0.96);
+}
+
+.ra-map-dark .leaflet-tile-pane {
+  filter: invert(1) hue-rotate(180deg) brightness(0.88) contrast(0.92) saturate(0.75);
 }
 
 /* Live Incidents Split Layout */

@@ -95,20 +95,20 @@ export default function IncidentMap({
     [events]
   );
 
-  const tileUrl = isDark
-    ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
-    : 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png';
+  const tileUrl = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
 
   return (
-    <div style={{ position: 'relative', height: '100%', width: '100%', borderRadius: 'var(--radius-card)', overflow: 'hidden', border: '1px solid var(--border-default)' }}>
+    <div
+      className={isDark ? 'ra-map-dark' : 'ra-map-light'}
+      style={{ position: 'relative', height: '100%', width: '100%', borderRadius: 'var(--radius-card)', overflow: 'hidden', border: '1px solid var(--border-default)' }}
+    >
       <MapContainer
         center={validEvents.length > 0 ? [validEvents[0].latitude, validEvents[0].longitude] : DEFAULT_CENTER}
         zoom={5}
         style={{ height: '100%', width: '100%' }}
       >
         <TileLayer
-          key={isDark ? 'dark-tiles' : 'light-tiles'}
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
+          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
           url={tileUrl}
         />
         {validEvents.map((event) => (
