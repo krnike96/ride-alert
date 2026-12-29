@@ -150,22 +150,34 @@ class FatigueSyncWorker(
         private const val MAX_RETRY_ATTEMPTS = 5
 
         fun enqueue(context: Context) {
-            val request = OneTimeWorkRequestBuilder<FatigueSyncWorker>()
-                .setConstraints(
-                    Constraints.Builder()
-                        .setRequiredNetworkType(NetworkType.CONNECTED)
-                        .build()
-                )
-                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.SECONDS)
-                .build()
-
-            // KEEP coalesces bursts of offline events without chaining unbounded workers.
+            val request = buildRequest()
+            // KEEP coalesces rapid offline event bursts without chaining unbounded workers.
             WorkManager.getInstance(context).enqueueUniqueWork(
                 UNIQUE_WORK_NAME,
                 ExistingWorkPolicy.KEEP,
                 request
             )
         }
+
+        fun syncNow(context: Context) {
+            val request = buildRequest()
+            // REPLACE clears any long-backed-off offline retry so fresh trips or manual taps sync immediately.
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                UNIQUE_WORK_NAME,
+                ExistingWorkPolicy.REPLACE,
+                request
+            )
+        }
+
+        private fun buildRequest() = OneTimeWorkRequestBuilder<FatigueSyncWorker>()
+            .setConstraints(
+                Constraints.Builder()
+                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .build()
+            )
+            // Linear 30s backoff prevents retries from stalling for hours (5 attempts max).
+            .setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.SECONDS)
+            .build()
 
         fun cancelAll(context: Context) {
             WorkManager.getInstance(context).cancelUniqueWork(UNIQUE_WORK_NAME)

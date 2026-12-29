@@ -16,12 +16,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudQueue
 import androidx.compose.material.icons.outlined.DirectionsCar
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SecondaryTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -35,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import com.example.ridealert.data.local.AppDatabase
 import com.example.ridealert.data.local.FatigueEventEntity
 import com.example.ridealert.data.local.TripEntity
+import com.example.ridealert.data.worker.FatigueSyncWorker
 import com.example.ridealert.theme.RideAlertMonoStyle
 import com.example.ridealert.theme.RideAlertSpacing
 import com.example.ridealert.ui.components.EmptyStateView
@@ -100,6 +105,10 @@ fun ActivityScreen(driverId: String) {
     val pendingCount by remember(driverId) { db.fatigueEventDao().observePendingCountForDriver(driverId) }
         .collectAsState(initial = 0)
 
+    LaunchedEffect(driverId) {
+        FatigueSyncWorker.syncNow(context)
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -138,8 +147,20 @@ fun ActivityScreen(driverId: String) {
                 SummaryChip(label = "Pending", value = pendingCount.toString(), modifier = Modifier.weight(1f))
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
                 SyncBadge(pendingCount = pendingCount)
+                TextButton(onClick = { FatigueSyncWorker.syncNow(context) }) {
+                    Icon(
+                        imageVector = Icons.Outlined.Sync,
+                        contentDescription = null
+                    )
+                    Spacer(modifier = Modifier.padding(start = RideAlertSpacing.xs))
+                    Text("Sync now")
+                }
             }
         }
 

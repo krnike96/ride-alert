@@ -222,7 +222,7 @@ class FatigueMonitoringService : LifecycleService() {
             if (sessionGeneration.get() == gen) {
                 refreshPendingCount(driverId)
             }
-            FatigueSyncWorker.enqueue(applicationContext)
+            FatigueSyncWorker.syncNow(applicationContext)
         }
     }
 
@@ -405,7 +405,7 @@ class FatigueMonitoringService : LifecycleService() {
                 if (sessionGeneration.get() == stopGen) {
                     _state.update { it.copy(lastCompletedTripId = currentTripId) }
                 }
-                FatigueSyncWorker.enqueue(applicationContext)
+                FatigueSyncWorker.syncNow(applicationContext)
                 if (sessionGeneration.get() == stopGen && !_state.value.isMonitoring) {
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
