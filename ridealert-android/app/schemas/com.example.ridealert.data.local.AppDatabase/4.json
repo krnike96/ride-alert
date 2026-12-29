@@ -1,0 +1,150 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 4,
+    "identityHash": "25fc0a951a0cb2904aa3733363df5419",
+    "entities": [
+      {
+        "tableName": "trips",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`clientTripId` TEXT NOT NULL, `serverTripId` TEXT, `driverId` TEXT NOT NULL, `deviceIdentifier` TEXT NOT NULL, `vehicleId` TEXT, `startTimestampIso` TEXT NOT NULL, `endTimestampIso` TEXT, `status` TEXT NOT NULL, `syncStatus` TEXT NOT NULL, PRIMARY KEY(`clientTripId`))",
+        "fields": [
+          {
+            "fieldPath": "clientTripId",
+            "columnName": "clientTripId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "serverTripId",
+            "columnName": "serverTripId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "driverId",
+            "columnName": "driverId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "deviceIdentifier",
+            "columnName": "deviceIdentifier",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "vehicleId",
+            "columnName": "vehicleId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "startTimestampIso",
+            "columnName": "startTimestampIso",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "endTimestampIso",
+            "columnName": "endTimestampIso",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "status",
+            "columnName": "status",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "syncStatus",
+            "columnName": "syncStatus",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "clientTripId"
+          ]
+        }
+      },
+      {
+        "tableName": "fatigue_events",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`clientEventId` TEXT NOT NULL, `clientTripId` TEXT NOT NULL, `eventTimestampIso` TEXT NOT NULL, `fatigueLevel` TEXT NOT NULL, `primarySignal` TEXT NOT NULL, `lightCondition` TEXT NOT NULL, `eyeClosureScore` REAL, `driftScore` REAL, `latitude` REAL, `longitude` REAL, `synced` INTEGER NOT NULL, PRIMARY KEY(`clientEventId`))",
+        "fields": [
+          {
+            "fieldPath": "clientEventId",
+            "columnName": "clientEventId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "clientTripId",
+            "columnName": "clientTripId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "eventTimestampIso",
+            "columnName": "eventTimestampIso",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "fatigueLevel",
+            "columnName": "fatigueLevel",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "primarySignal",
+            "columnName": "primarySignal",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lightCondition",
+            "columnName": "lightCondition",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "eyeClosureScore",
+            "columnName": "eyeClosureScore",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "driftScore",
+            "columnName": "driftScore",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "latitude",
+            "columnName": "latitude",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "longitude",
+            "columnName": "longitude",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "synced",
+            "columnName": "synced",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "clientEventId"
+          ]
+        }
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '25fc0a951a0cb2904aa3733363df5419')"
+    ]
+  }
+}

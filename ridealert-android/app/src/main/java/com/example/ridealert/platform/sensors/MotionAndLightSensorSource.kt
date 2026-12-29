@@ -21,6 +21,9 @@ class MotionAndLightSensorSource(
     private val gyroscope = sensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
     private val lightSensor = sensorManager.getDefaultSensor(Sensor.TYPE_LIGHT)
 
+    val hasLightSensor: Boolean
+        get() = lightSensor != null
+
     private var ax = 0f
     private var ay = 0f
     private var az = 0f

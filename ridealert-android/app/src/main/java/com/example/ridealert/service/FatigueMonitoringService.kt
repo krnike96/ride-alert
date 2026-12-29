@@ -24,6 +24,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
 import com.example.ridealert.BuildConfig
 import com.example.ridealert.MainActivity
+import com.example.ridealert.R
 import com.example.ridealert.data.local.AppDatabase
 import com.example.ridealert.data.local.FatigueEventEntity
 import com.example.ridealert.data.local.SessionManager
@@ -104,6 +105,7 @@ class FatigueMonitoringService : LifecycleService() {
     private var analysisUseCase: ImageAnalysis? = null
     private var pendingSurfaceProvider: Preview.SurfaceProvider? = null
     private var currentDriverId: String? = null
+    private var lastLumaCheckMs = 0L
 
     override fun onCreate() {
         super.onCreate()
@@ -287,6 +289,36 @@ class FatigueMonitoringService : LifecycleService() {
                     return@setAnalyzer
                 }
                 try {
+                    if (!sensorSource.hasLightSensor) {
+                        val nowMs = SystemClock.elapsedRealtime()
+                        if (nowMs - lastLumaCheckMs >= 1_000L) {
+                            lastLumaCheckMs = nowMs
+                            val yPlane = imageProxy.planes.firstOrNull()
+                            if (yPlane != null) {
+                                val buffer = yPlane.buffer.duplicate()
+                                val limit = buffer.remaining()
+                                if (limit > 0) {
+                                    var sum = 0L
+                                    var count = 0
+                                    var idx = 0
+                                    while (idx < limit) {
+                                        sum += buffer.get(idx).toInt() and 0xFF
+                                        count++
+                                        idx += 16
+                                    }
+                                    if (count > 0) {
+                                        val avgLuma = sum.toFloat() / count
+                                        val prev = lightClassifier.current
+                                        val next = lightClassifier.onFrameLuminance(avgLuma)
+                                        if (next != prev) {
+                                            fusionEngine.onLightConditionChanged(next)
+                                            _state.update { it.copy(lightCondition = next) }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     val inputImage = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
                     faceDetector.process(inputImage)
                         .addOnSuccessListener { faces ->
@@ -520,7 +552,7 @@ class FatigueMonitoringService : LifecycleService() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("RideAlert Monitoring Active")
             .setContentText("Eye-closure and motion detection running.")
-            .setSmallIcon(android.R.drawable.ic_menu_camera)
+            .setSmallIcon(R.drawable.ic_stat_ridealert)
             .setContentIntent(openIntent)
             .setOngoing(true)
             .addAction(0, "Stop Driving", stopIntent)
@@ -535,7 +567,7 @@ class FatigueMonitoringService : LifecycleService() {
         val notification = NotificationCompat.Builder(this, CRITICAL_CHANNEL_ID)
             .setContentTitle("CRITICAL FATIGUE ALERT")
             .setContentText("$reason. Pull over safely.")
-            .setSmallIcon(android.R.drawable.ic_dialog_alert)
+            .setSmallIcon(R.drawable.ic_stat_ridealert)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setContentIntent(openIntent)

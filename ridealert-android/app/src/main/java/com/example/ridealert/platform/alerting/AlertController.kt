@@ -129,6 +129,7 @@ class AlertController(private val context: Context) {
                     vib.vibrate(VibrationEffect.createWaveform(pattern, 0), vibAttrs)
                 }
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.O -> {
+                    @Suppress("DEPRECATION")
                     vib.vibrate(VibrationEffect.createWaveform(pattern, 0), audioAttributes)
                 }
                 else -> {
