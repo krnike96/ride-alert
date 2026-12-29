@@ -74,6 +74,8 @@ export interface Incident {
   driverId: string | null;
   driverName: string;
   employeeCode: string | null;
+  vehicleId: string | null;
+  vehicleRegistrationNumber: string | null;
   eventTimestamp: string;
   fatigueLevel: FatigueLevel;
   primarySignal: PrimarySignal;
@@ -99,6 +101,8 @@ export interface AlertItem {
   driverId: string;
   driverName: string;
   employeeCode: string | null;
+  vehicleId: string | null;
+  vehicleRegistrationNumber: string | null;
   severity: AlertSeverity;
   acknowledged: boolean;
   acknowledgedBy: string | null;

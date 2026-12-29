@@ -150,6 +150,7 @@ export default function EventsList() {
                     <th>Time</th>
                     <th>Severity</th>
                     <th>Driver</th>
+                    <th>Vehicle</th>
                     <th>Signal</th>
                     <th>Light</th>
                     <th>Location</th>
@@ -168,6 +169,9 @@ export default function EventsList() {
                             {event.employeeCode}
                           </div>
                         )}
+                      </td>
+                      <td className="mono" style={{ fontSize: '12px', color: event.vehicleRegistrationNumber ? 'var(--text-primary)' : 'var(--text-muted)' }}>
+                        {event.vehicleRegistrationNumber ?? 'Unlinked'}
                       </td>
                       <td><StatusBadge tone="neutral">{event.primarySignal}</StatusBadge></td>
                       <td>
@@ -240,6 +244,9 @@ export default function EventsList() {
 
               <dt style={{ color: 'var(--text-muted)' }}>Employee code</dt>
               <dd className="mono" style={{ margin: 0 }}>{selectedEvent.employeeCode ?? 'Not recorded'}</dd>
+
+              <dt style={{ color: 'var(--text-muted)' }}>Vehicle</dt>
+              <dd className="mono" style={{ margin: 0 }}>{selectedEvent.vehicleRegistrationNumber ?? 'Not linked'}</dd>
 
               <dt style={{ color: 'var(--text-muted)' }}>Occurred at</dt>
               <dd className="mono" style={{ margin: 0 }}>{new Date(selectedEvent.eventTimestamp).toLocaleString()}</dd>

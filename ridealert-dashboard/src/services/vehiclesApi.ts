@@ -6,6 +6,23 @@ export interface VehicleItem {
   registrationNumber: string;
   vehicleType: VehicleType;
   active: boolean;
+  assignedDriverId: string | null;
+  assignedDriverName: string | null;
+  assignedDriverCode: string | null;
+}
+
+export interface VehicleAssignmentItem {
+  id: string;
+  vehicleId: string;
+  driverId: string;
+  driverName: string;
+  driverEmployeeCode: string | null;
+  assignedBy: string | null;
+  assignedByUsername: string | null;
+  assignedAt: string;
+  unassignedBy: string | null;
+  unassignedByUsername: string | null;
+  unassignedAt: string | null;
 }
 
 export interface CreateVehicleRequest {
@@ -45,4 +62,31 @@ export async function updateVehicle(
 
 export async function deactivateVehicle(id: string): Promise<void> {
   await apiClient.delete(`/vehicles/${encodeURIComponent(id)}`);
+}
+
+export async function assignVehicle(id: string, driverId: string): Promise<VehicleItem> {
+  const { data } = await apiClient.put<VehicleItem>(
+    `/vehicles/${encodeURIComponent(id)}/assignment`,
+    { driverId }
+  );
+  return data;
+}
+
+export async function unassignVehicle(id: string): Promise<VehicleItem> {
+  const { data } = await apiClient.delete<VehicleItem>(
+    `/vehicles/${encodeURIComponent(id)}/assignment`
+  );
+  return data;
+}
+
+export async function listVehicleAssignments(
+  id: string,
+  page = 0,
+  size = 20
+): Promise<PageResponse<VehicleAssignmentItem>> {
+  const { data } = await apiClient.get<PageResponse<VehicleAssignmentItem>>(
+    `/vehicles/${encodeURIComponent(id)}/assignments`,
+    { params: { page, size } }
+  );
+  return data;
 }

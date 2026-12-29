@@ -177,6 +177,9 @@ export default function AlertsQueue() {
                         {alert.driverName}
                       </Link>
                       {alert.employeeCode && <StatusBadge tone="neutral">{alert.employeeCode}</StatusBadge>}
+                      {alert.vehicleRegistrationNumber && (
+                        <StatusBadge tone="info">{alert.vehicleRegistrationNumber}</StatusBadge>
+                      )}
                       {alert.acknowledged && (
                         <StatusBadge tone="healthy" icon={<Check size={12} aria-hidden="true" />}>
                           Acknowledged

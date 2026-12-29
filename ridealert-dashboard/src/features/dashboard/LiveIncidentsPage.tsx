@@ -75,6 +75,7 @@ export default function LiveIncidentsPage() {
       (ev) =>
         ev.driverName.toLowerCase().includes(needle) ||
         (ev.employeeCode ?? '').toLowerCase().includes(needle) ||
+        (ev.vehicleRegistrationNumber ?? '').toLowerCase().includes(needle) ||
         ev.primarySignal.toLowerCase().includes(needle)
     );
   }, [incidents, query]);
@@ -139,7 +140,7 @@ export default function LiveIncidentsPage() {
               <Search size={15} aria-hidden="true" style={{ position: 'absolute', left: '10px', top: '11px', color: 'var(--text-muted)' }} />
               <input
                 className="ra-input"
-                placeholder="Search driver or signal..."
+                placeholder="Search driver, vehicle, or signal..."
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 style={{ paddingLeft: '32px' }}
@@ -182,6 +183,7 @@ export default function LiveIncidentsPage() {
                     </div>
                     <div className="mono" style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>
                       {new Date(ev.eventTimestamp).toLocaleTimeString()} | {ev.primarySignal} | {ev.lightCondition}
+                      {ev.vehicleRegistrationNumber ? ` | ${ev.vehicleRegistrationNumber}` : ''}
                     </div>
                     {ev.latitude === null || ev.longitude === null ? (
                       <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>No GPS recorded</span>
@@ -209,6 +211,9 @@ export default function LiveIncidentsPage() {
                   <SeverityBadge level={selectedEvent.fatigueLevel} />
                   <strong>{selectedEvent.driverName}</strong>
                   {selectedEvent.employeeCode && <StatusBadge tone="neutral">{selectedEvent.employeeCode}</StatusBadge>}
+                  {selectedEvent.vehicleRegistrationNumber && (
+                    <StatusBadge tone="info">{selectedEvent.vehicleRegistrationNumber}</StatusBadge>
+                  )}
                 </div>
                 <div className="mono" style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
                   {new Date(selectedEvent.eventTimestamp).toLocaleString()} | Signal: {selectedEvent.primarySignal} | Light: {selectedEvent.lightCondition}
