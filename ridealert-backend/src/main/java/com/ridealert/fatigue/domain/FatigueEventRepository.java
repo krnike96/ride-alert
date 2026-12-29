@@ -21,7 +21,8 @@ public interface FatigueEventRepository extends JpaRepository<FatigueEvent, UUID
             SELECT COUNT(e)
               FROM FatigueEvent e
              WHERE e.companyId = :companyId
-               AND e.eventTimestamp BETWEEN :from AND :to
+               AND e.eventTimestamp >= :from
+               AND e.eventTimestamp < :to
                AND e.fatigueLevel IN :levels
             """)
     long countByCompanyAndLevelsInRange(
@@ -35,7 +36,8 @@ public interface FatigueEventRepository extends JpaRepository<FatigueEvent, UUID
             SELECT e
               FROM FatigueEvent e
              WHERE e.companyId = :companyId
-               AND e.eventTimestamp BETWEEN :from AND :to
+               AND e.eventTimestamp >= :from
+               AND e.eventTimestamp < :to
                AND e.fatigueLevel IN :levels
              ORDER BY e.eventTimestamp DESC
             """)
@@ -53,14 +55,16 @@ public interface FatigueEventRepository extends JpaRepository<FatigueEvent, UUID
               JOIN Trip t ON e.tripId = t.id
              WHERE e.companyId = :companyId
                AND t.driverId = :driverId
-               AND e.eventTimestamp BETWEEN :from AND :to
+               AND e.eventTimestamp >= :from
+               AND e.eventTimestamp < :to
              ORDER BY e.eventTimestamp ASC
             """)
     List<FatigueEvent> findDriverEventsInRange(
             @Param("companyId") UUID companyId,
             @Param("driverId") UUID driverId,
             @Param("from") Instant from,
-            @Param("to") Instant to
+            @Param("to") Instant to,
+            Pageable pageable
     );
 
     @Modifying

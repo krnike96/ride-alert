@@ -18,12 +18,15 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
 @Service
 public class TripService {
+
+    private static final Duration MAX_FUTURE_SKEW = Duration.ofMinutes(5);
 
     private final TripRepository tripRepository;
     private final DriverRepository driverRepository;
@@ -63,6 +66,7 @@ public class TripService {
         }
 
         Driver driver = driverRepository.findByCompanyIdAndIdAndDeletedAtIsNull(companyId, driverId)
+                .filter(Driver::isLoginAllowed)
                 .orElseThrow(() -> DomainException.forbidden("Driver account is not active."));
 
         UUID vehicleId = null;
@@ -75,6 +79,9 @@ public class TripService {
         Instant now = clock.instant();
         UUID deviceId = upsertDevice(companyId, driverId, request.deviceIdentifier(), now);
         Instant startTime = request.startTimestamp() != null ? request.startTimestamp() : now;
+        if (startTime.isAfter(now.plus(MAX_FUTURE_SKEW))) {
+            throw DomainException.badRequest("startTimestamp cannot be more than 5 minutes in the future.");
+        }
 
         Trip trip = tripRepository.save(new Trip(
                 UUID.randomUUID(), companyId, driverId, vehicleId, deviceId,
@@ -104,6 +111,9 @@ public class TripService {
 
         Instant now = clock.instant();
         Instant endTime = (request != null && request.endTimestamp() != null) ? request.endTimestamp() : now;
+        if (endTime.isAfter(now.plus(MAX_FUTURE_SKEW))) {
+            throw DomainException.badRequest("endTimestamp cannot be more than 5 minutes in the future.");
+        }
         boolean transitioned = trip.end(endTime, now);
 
         if (transitioned) {

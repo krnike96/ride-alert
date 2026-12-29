@@ -25,12 +25,15 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
 @Service
 public class FatigueEventService {
+
+    private static final Duration MAX_FUTURE_SKEW = Duration.ofMinutes(5);
 
     private final TripRepository tripRepository;
     private final DriverRepository driverRepository;
@@ -132,10 +135,17 @@ public class FatigueEventService {
             FatigueDtos.FatigueEventRequest request,
             Instant now
     ) {
+        if (request.eventTimestamp().isAfter(now.plus(MAX_FUTURE_SKEW))) {
+            throw DomainException.badRequest("eventTimestamp cannot be more than 5 minutes in the future.");
+        }
+
         Optional<FatigueEvent> existing = eventRepository.findByCompanyIdAndClientEventId(
                 trip.getCompanyId(), request.clientEventId());
         if (existing.isPresent()) {
             FatigueEvent ev = existing.get();
+            if (!ev.getTripId().equals(trip.getId())) {
+                throw DomainException.conflict("clientEventId is already associated with another trip.");
+            }
             UUID existingAlertId = alertRepository.findByFatigueEventId(ev.getId()).map(Alert::getId).orElse(null);
             return new IngestResult(toResponse(ev, existingAlertId), false);
         }
@@ -193,6 +203,10 @@ public class FatigueEventService {
         if (!trip.getDriverId().equals(driverPrincipal.subjectId())) {
             throw DomainException.forbidden("You may only log events for your own trips.");
         }
+        driverRepository.findByCompanyIdAndIdAndDeletedAtIsNull(
+                        driverPrincipal.companyId(), driverPrincipal.subjectId())
+                .filter(Driver::isLoginAllowed)
+                .orElseThrow(() -> DomainException.forbidden("Driver account is not active."));
         return trip;
     }
 

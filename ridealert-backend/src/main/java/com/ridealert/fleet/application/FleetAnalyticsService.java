@@ -17,6 +17,7 @@ import com.ridealert.tenant.domain.CompanyRepository;
 import com.ridealert.trip.domain.Trip;
 import com.ridealert.trip.domain.TripRepository;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -37,6 +38,7 @@ public class FleetAnalyticsService {
 
     private static final Duration ACTIVE_TRIP_LOOKBACK = Duration.ofHours(2);
     private static final long MAX_RANGE_DAYS = 90;
+    private static final int MAX_DRIVER_EVENTS_PER_QUERY = 500;
 
     private final CompanyRepository companyRepository;
     private final DriverRepository driverRepository;
@@ -66,7 +68,7 @@ public class FleetAnalyticsService {
         ZoneId zoneId = resolveZone(companyId, requestedZone);
         LocalDate date = requestedDate != null ? requestedDate : LocalDate.now(clock.withZone(zoneId));
         Instant from = date.atStartOfDay(zoneId).toInstant();
-        Instant to = date.plusDays(1).atStartOfDay(zoneId).toInstant().minusNanos(1);
+        Instant to = date.plusDays(1).atStartOfDay(zoneId).toInstant();
 
         long activeDrivers = tripRepository.countActiveDriversSince(companyId, clock.instant().minus(ACTIVE_TRIP_LOOKBACK));
         long fatigueFlags = eventRepository.countByCompanyAndLevelsInRange(
@@ -86,7 +88,7 @@ public class FleetAnalyticsService {
             FatigueLevel severity,
             Pageable pageable
     ) {
-        Instant effectiveTo = to != null ? to : clock.instant();
+        Instant effectiveTo = to != null ? to.plusNanos(1000) : clock.instant().plusNanos(1000);
         Instant effectiveFrom = from != null ? from : effectiveTo.minus(Duration.ofDays(1));
         validateRange(effectiveFrom, effectiveTo);
 
@@ -116,9 +118,10 @@ public class FleetAnalyticsService {
         ZoneId zoneId = resolveZone(companyId, requestedZone);
         LocalDate date = requestedDate != null ? requestedDate : LocalDate.now(clock.withZone(zoneId));
         Instant from = date.atStartOfDay(zoneId).toInstant();
-        Instant to = date.plusDays(1).atStartOfDay(zoneId).toInstant().minusNanos(1);
+        Instant to = date.plusDays(1).atStartOfDay(zoneId).toInstant();
 
-        List<FatigueEvent> events = eventRepository.findDriverEventsInRange(companyId, driverId, from, to);
+        List<FatigueEvent> events = eventRepository.findDriverEventsInRange(
+                companyId, driverId, from, to, PageRequest.of(0, MAX_DRIVER_EVENTS_PER_QUERY));
         List<IncidentView> incidents = events.stream()
                 .filter(e -> e.getFatigueLevel() == FatigueLevel.WARNING || e.getFatigueLevel() == FatigueLevel.CRITICAL)
                 .map(e -> toIncidentView(e, driver))
@@ -144,11 +147,12 @@ public class FleetAnalyticsService {
     public List<TrendPoint> getDriverTrend(UUID companyId, UUID driverId, Instant from, Instant to) {
         driverRepository.findByCompanyIdAndIdAndDeletedAtIsNull(companyId, driverId)
                 .orElseThrow(() -> DomainException.notFound("Driver not found."));
-        Instant effectiveTo = to != null ? to : clock.instant();
+        Instant effectiveTo = to != null ? to.plusNanos(1000) : clock.instant().plusNanos(1000);
         Instant effectiveFrom = from != null ? from : effectiveTo.minus(Duration.ofDays(7));
         validateRange(effectiveFrom, effectiveTo);
 
-        return eventRepository.findDriverEventsInRange(companyId, driverId, effectiveFrom, effectiveTo).stream()
+        return eventRepository.findDriverEventsInRange(
+                        companyId, driverId, effectiveFrom, effectiveTo, PageRequest.of(0, MAX_DRIVER_EVENTS_PER_QUERY)).stream()
                 .map(e -> new TrendPoint(e.getEventTimestamp(), e.getFatigueLevel(), e.getPrimarySignal(), e.getLightCondition()))
                 .toList();
     }
@@ -169,7 +173,7 @@ public class FleetAnalyticsService {
         if (to.isBefore(from)) {
             throw DomainException.badRequest("'to' must not be before 'from'.");
         }
-        if (Duration.between(from, to).toDays() > MAX_RANGE_DAYS) {
+        if (Duration.between(from, to).compareTo(Duration.ofDays(MAX_RANGE_DAYS).plusMillis(1)) > 0) {
             throw DomainException.badRequest("Date range cannot exceed " + MAX_RANGE_DAYS + " days.");
         }
     }

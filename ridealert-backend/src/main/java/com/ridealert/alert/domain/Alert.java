@@ -58,11 +58,15 @@ public class Alert {
         this.createdAt = createdAt;
     }
 
-    public void acknowledge(UUID userId, String note, Instant now) {
+    public boolean acknowledge(UUID userId, String note, Instant now) {
+        if (this.acknowledged) {
+            return false;
+        }
         this.acknowledged = true;
         this.acknowledgedBy = userId;
         this.acknowledgedAt = now;
         this.note = (note == null || note.isBlank()) ? null : note.trim();
+        return true;
     }
 
     public UUID getId() {
