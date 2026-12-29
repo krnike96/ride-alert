@@ -9,9 +9,13 @@ import java.util.UUID;
 
 public interface VehicleRepository extends JpaRepository<Vehicle, UUID> {
 
+    Page<Vehicle> findAllByCompanyId(UUID companyId, Pageable pageable);
+
     Page<Vehicle> findAllByCompanyIdAndActiveTrue(UUID companyId, Pageable pageable);
 
     Optional<Vehicle> findByCompanyIdAndId(UUID companyId, UUID id);
 
     boolean existsByCompanyIdAndRegistrationNumberIgnoreCase(UUID companyId, String registrationNumber);
+
+    boolean existsByCompanyIdAndRegistrationNumberIgnoreCaseAndIdNot(UUID companyId, String registrationNumber, UUID id);
 }

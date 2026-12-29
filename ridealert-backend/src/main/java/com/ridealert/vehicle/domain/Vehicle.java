@@ -49,6 +49,21 @@ public class Vehicle {
         this.updatedAt = now;
     }
 
+    public void update(String registrationNumber, VehicleType vehicleType, Instant now) {
+        if (registrationNumber != null) {
+            this.registrationNumber = registrationNumber;
+        }
+        if (vehicleType != null) {
+            this.vehicleType = vehicleType;
+        }
+        this.updatedAt = now;
+    }
+
+    public void activate(Instant now) {
+        this.active = true;
+        this.updatedAt = now;
+    }
+
     public void deactivate(Instant now) {
         this.active = false;
         this.updatedAt = now;

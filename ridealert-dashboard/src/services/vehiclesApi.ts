@@ -13,9 +13,19 @@ export interface CreateVehicleRequest {
   vehicleType: VehicleType;
 }
 
-export async function listVehicles(page = 0, size = 20): Promise<PageResponse<VehicleItem>> {
+export interface UpdateVehicleRequest {
+  registrationNumber?: string;
+  vehicleType?: VehicleType;
+  active?: boolean;
+}
+
+export async function listVehicles(
+  page = 0,
+  size = 20,
+  includeInactive = false
+): Promise<PageResponse<VehicleItem>> {
   const { data } = await apiClient.get<PageResponse<VehicleItem>>('/vehicles', {
-    params: { page, size },
+    params: { page, size, includeInactive },
   });
   return data;
 }
@@ -23,4 +33,16 @@ export async function listVehicles(page = 0, size = 20): Promise<PageResponse<Ve
 export async function createVehicle(payload: CreateVehicleRequest): Promise<VehicleItem> {
   const { data } = await apiClient.post<VehicleItem>('/vehicles', payload);
   return data;
+}
+
+export async function updateVehicle(
+  id: string,
+  payload: UpdateVehicleRequest
+): Promise<VehicleItem> {
+  const { data } = await apiClient.patch<VehicleItem>(`/vehicles/${encodeURIComponent(id)}`, payload);
+  return data;
+}
+
+export async function deactivateVehicle(id: string): Promise<void> {
+  await apiClient.delete(`/vehicles/${encodeURIComponent(id)}`);
 }
