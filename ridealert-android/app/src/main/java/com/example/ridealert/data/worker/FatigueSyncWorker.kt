@@ -60,6 +60,7 @@ class FatigueSyncWorker(
                 val created = api.startTrip(
                     request = TripCreateRequest(
                         clientTripId = trip.clientTripId,
+                        vehicleId = trip.vehicleId,
                         deviceIdentifier = trip.deviceIdentifier,
                         startTimestamp = trip.startTimestampIso
                     )

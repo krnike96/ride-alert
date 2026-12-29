@@ -34,7 +34,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -98,19 +97,6 @@ fun ProfileScreen(driverId: String, onLogout: () -> Unit = {}) {
     var hasLocation by remember { mutableStateOf(checkLocation()) }
     var hasNotifications by remember { mutableStateOf(checkNotifications()) }
 
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        hasCamera = checkCamera()
-        hasLocation = checkLocation()
-        hasNotifications = checkNotifications()
-    }
-
-    fun openAppSettings() {
-        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-            data = Uri.fromParts("package", context.packageName, null)
-        }
-        context.startActivity(intent)
-    }
-
     fun refreshProfile() {
         coroutineScope.launch {
             try {
@@ -134,8 +120,18 @@ fun ProfileScreen(driverId: String, onLogout: () -> Unit = {}) {
         }
     }
 
-    LaunchedEffect(Unit) {
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        hasCamera = checkCamera()
+        hasLocation = checkLocation()
+        hasNotifications = checkNotifications()
         refreshProfile()
+    }
+
+    fun openAppSettings() {
+        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = Uri.fromParts("package", context.packageName, null)
+        }
+        context.startActivity(intent)
     }
 
     Column(
@@ -229,6 +225,19 @@ fun ProfileScreen(driverId: String, onLogout: () -> Unit = {}) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     Spacer(modifier = Modifier.height(RideAlertSpacing.md))
 
+                    ProfileRow(
+                        "Assigned vehicle",
+                        if (!p.assignedVehicleRegistrationNumber.isNullOrBlank()) {
+                            val typeLabel = p.assignedVehicleType
+                                ?.lowercase()
+                                ?.split('_')
+                                ?.joinToString(" ") { part -> part.replaceFirstChar { it.uppercase() } }
+                            if (typeLabel != null) "${p.assignedVehicleRegistrationNumber} ($typeLabel)"
+                            else p.assignedVehicleRegistrationNumber
+                        } else {
+                            "Not assigned"
+                        }
+                    )
                     ProfileRow("Vehicle type", p.defaultVehicleType.replace('_', ' '))
                     ProfileRow("Personal contact", p.personalContact ?: "Not set")
                     ProfileRow("Emergency contact", p.emergencyContact ?: "Not set")

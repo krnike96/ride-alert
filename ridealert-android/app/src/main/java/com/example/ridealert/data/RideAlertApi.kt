@@ -61,7 +61,10 @@ data class DriverProfile(
     val personalContact: String?,
     val emergencyContact: String?,
     val hasLicence: Boolean,
-    val defaultVehicleType: String
+    val defaultVehicleType: String,
+    val assignedVehicleId: String? = null,
+    val assignedVehicleRegistrationNumber: String? = null,
+    val assignedVehicleType: String? = null
 )
 
 // --- Trip & Event DTOs ---

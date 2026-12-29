@@ -9,6 +9,7 @@ data class TripEntity(
     val serverTripId: String? = null,
     val driverId: String,
     val deviceIdentifier: String,
+    val vehicleId: String? = null,
     val startTimestampIso: String,
     val endTimestampIso: String? = null,
     val status: String = STATUS_ACTIVE,

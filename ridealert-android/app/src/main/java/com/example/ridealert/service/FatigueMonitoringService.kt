@@ -208,12 +208,14 @@ class FatigueMonitoringService : LifecycleService() {
         startCameraIfPermitted()
 
         // Serialized single-thread executor preserves strict start -> event -> end ordering.
+        val assignedVehicleId = sessionManager.getCachedProfile()?.assignedVehicleId
         serviceScope.launch {
             db.tripDao().upsert(
                 TripEntity(
                     clientTripId = clientTripId,
                     driverId = driverId,
                     deviceIdentifier = deviceId,
+                    vehicleId = assignedVehicleId,
                     startTimestampIso = nowIso,
                     status = TripEntity.STATUS_ACTIVE,
                     syncStatus = TripEntity.SYNC_PENDING_CREATE
