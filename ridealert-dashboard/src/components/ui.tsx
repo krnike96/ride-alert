@@ -1,4 +1,6 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
+import * as Dialog from '@radix-ui/react-dialog';
+import { cva, type VariantProps } from 'class-variance-authority';
 import {
   AlertOctagon,
   AlertTriangle,
@@ -8,21 +10,38 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
+import { cn } from '../lib/utils';
 import type { FatigueLevel, AlertSeverity } from '../lib/types';
 
-export type BadgeTone = 'amber' | 'critical' | 'healthy' | 'neutral';
+export type BadgeTone = 'amber' | 'critical' | 'healthy' | 'neutral' | 'info';
+
+const badgeVariants = cva('ra-badge', {
+  variants: {
+    tone: {
+      amber: 'ra-badge-amber',
+      critical: 'ra-badge-critical',
+      healthy: 'ra-badge-healthy',
+      neutral: 'ra-badge-neutral',
+      info: 'ra-badge-info',
+    },
+  },
+  defaultVariants: {
+    tone: 'neutral',
+  },
+});
 
 export function StatusBadge({
   tone,
   icon,
+  className,
   children,
-}: {
-  tone: BadgeTone;
+}: VariantProps<typeof badgeVariants> & {
   icon?: ReactNode;
+  className?: string;
   children: ReactNode;
 }) {
   return (
-    <span className={`ra-badge ra-badge-${tone}`}>
+    <span className={cn(badgeVariants({ tone }), className)}>
       {icon}
       <span>{children}</span>
     </span>
@@ -32,20 +51,20 @@ export function StatusBadge({
 export function SeverityBadge({ level }: { level: FatigueLevel | AlertSeverity }) {
   if (level === 'CRITICAL') {
     return (
-      <StatusBadge tone="critical" icon={<AlertOctagon size={13} aria-hidden="true" />}>
+      <StatusBadge tone="critical" icon={<AlertOctagon size={12.5} aria-hidden="true" />}>
         Critical
       </StatusBadge>
     );
   }
   if (level === 'WARNING') {
     return (
-      <StatusBadge tone="amber" icon={<AlertTriangle size={13} aria-hidden="true" />}>
+      <StatusBadge tone="amber" icon={<AlertTriangle size={12.5} aria-hidden="true" />}>
         Warning
       </StatusBadge>
     );
   }
   return (
-    <StatusBadge tone="healthy" icon={<CheckCircle2 size={13} aria-hidden="true" />}>
+    <StatusBadge tone="healthy" icon={<CheckCircle2 size={12.5} aria-hidden="true" />}>
       Normal
     </StatusBadge>
   );
@@ -65,14 +84,14 @@ export function LiveIndicator({
   }
   if (status === 'CONNECTING' || status === 'RECONNECTING') {
     return (
-      <StatusBadge tone="amber" icon={<Clock size={13} aria-hidden="true" />}>
+      <StatusBadge tone="amber" icon={<Clock size={12.5} aria-hidden="true" />}>
         {status === 'CONNECTING' ? 'Connecting' : 'Reconnecting'}
       </StatusBadge>
     );
   }
   return (
-    <StatusBadge tone="neutral" icon={<WifiOff size={13} aria-hidden="true" />}>
-      Connection lost
+    <StatusBadge tone="neutral" icon={<WifiOff size={12.5} aria-hidden="true" />}>
+      Offline
     </StatusBadge>
   );
 }
@@ -106,7 +125,7 @@ export function PageHeader({
     <header className="ra-page-header">
       <div className="ra-page-header-text">
         <h1>{title}</h1>
-        {subtitle && <p className="ra-page-subtitle" style={{ margin: 0 }}>{subtitle}</p>}
+        {subtitle && <p className="ra-page-subtitle m-0">{subtitle}</p>}
       </div>
       {actions && <div className="ra-page-actions">{actions}</div>}
     </header>
@@ -126,12 +145,12 @@ export function MetricCard({
   tone?: 'default' | 'amber' | 'critical';
   icon?: ReactNode;
 }) {
-  const toneClass = tone === 'default' ? '' : ` tone-${tone}`;
+  const toneClass = tone === 'default' ? '' : `tone-${tone}`;
   return (
-    <div className={`ra-card ra-kpi-card${toneClass}`}>
+    <div className={cn('ra-card ra-kpi-card', toneClass)}>
       <div className="ra-kpi-label">
         <span>{label}</span>
-        {icon}
+        {icon && <span className="ra-kpi-icon-box">{icon}</span>}
       </div>
       <div className="ra-kpi-value">{value}</div>
       {meta && <div className="ra-kpi-meta">{meta}</div>}
@@ -174,33 +193,6 @@ export function Skeleton({ height = 20, width = '100%' }: { height?: number; wid
   return <div className="ra-skeleton" style={{ height, width }} aria-hidden="true" />;
 }
 
-function useDialogBehavior(open: boolean, onClose: () => void) {
-  const onCloseRef = useRef(onClose);
-  useEffect(() => {
-    onCloseRef.current = onClose;
-  }, [onClose]);
-
-  useEffect(() => {
-    if (!open) return;
-    const prevActive = document.activeElement as HTMLElement | null;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        onCloseRef.current();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-      document.body.style.overflow = prevOverflow;
-      prevActive?.focus?.();
-    };
-  }, [open]);
-}
-
 export function Modal({
   open,
   title,
@@ -212,28 +204,28 @@ export function Modal({
   onClose: () => void;
   children: ReactNode;
 }) {
-  useDialogBehavior(open, onClose);
-  if (!open) return null;
   return (
-    <div
-      className="ra-overlay"
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+    <Dialog.Root
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onClose();
       }}
     >
-      <div className="ra-modal">
-        <div className="ra-card-header">
-          <h2 style={{ fontSize: '18px' }}>{title}</h2>
-          <button type="button" className="ra-btn ra-btn-ghost ra-btn-icon" onClick={onClose} aria-label="Close dialog">
-            <X size={18} />
-          </button>
-        </div>
-        {children}
-      </div>
-    </div>
+      <Dialog.Portal>
+        <Dialog.Overlay className="ra-overlay" />
+        <Dialog.Content className="ra-modal" aria-describedby={undefined}>
+          <div className="ra-card-header">
+            <Dialog.Title style={{ fontSize: '17px', fontWeight: 600 }}>{title}</Dialog.Title>
+            <Dialog.Close asChild>
+              <button type="button" className="ra-btn ra-btn-ghost ra-btn-icon" aria-label="Close dialog">
+                <X size={17} />
+              </button>
+            </Dialog.Close>
+          </div>
+          {children}
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }
 
@@ -248,28 +240,28 @@ export function Drawer({
   onClose: () => void;
   children: ReactNode;
 }) {
-  useDialogBehavior(open, onClose);
-  if (!open) return null;
   return (
-    <div
-      className="ra-drawer-overlay"
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+    <Dialog.Root
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onClose();
       }}
     >
-      <div className="ra-drawer">
-        <div className="ra-drawer-header">
-          <h2 style={{ fontSize: '17px' }}>{title}</h2>
-          <button type="button" className="ra-btn ra-btn-ghost ra-btn-icon" onClick={onClose} aria-label="Close panel">
-            <X size={18} />
-          </button>
-        </div>
-        <div className="ra-drawer-body">{children}</div>
-      </div>
-    </div>
+      <Dialog.Portal>
+        <Dialog.Overlay className="ra-drawer-overlay" />
+        <Dialog.Content className="ra-drawer" aria-describedby={undefined}>
+          <div className="ra-drawer-header">
+            <Dialog.Title style={{ fontSize: '16px', fontWeight: 600 }}>{title}</Dialog.Title>
+            <Dialog.Close asChild>
+              <button type="button" className="ra-btn ra-btn-ghost ra-btn-icon" aria-label="Close panel">
+                <X size={17} />
+              </button>
+            </Dialog.Close>
+          </div>
+          <div className="ra-drawer-body">{children}</div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }
 
@@ -294,7 +286,9 @@ export function ConfirmDialog({
 }) {
   return (
     <Modal open={open} title={title} onClose={onCancel}>
-      <p style={{ margin: '0 0 20px 0', color: 'var(--text-secondary)' }}>{description}</p>
+      <p style={{ margin: '0 0 20px 0', color: 'var(--text-secondary)', fontSize: '13.5px' }}>
+        {description}
+      </p>
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
         <button type="button" className="ra-btn" onClick={onCancel} disabled={loading}>
           Cancel

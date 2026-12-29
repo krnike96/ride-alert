@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Plus, Truck } from 'lucide-react';
+import { toast } from 'sonner';
 import { createVehicle, listVehicles, type VehicleItem } from '../../services/vehiclesApi';
 import { parseApiError } from '../../lib/apiClient';
 import { EmptyState } from '../../components/EmptyState';
@@ -67,7 +68,9 @@ export default function VehiclesPage() {
     setError(null);
     try {
       const created = await createVehicle({ registrationNumber: trimmed, vehicleType });
-      setMessage(`Registered vehicle ${created.registrationNumber}.`);
+      const msg = `Registered vehicle ${created.registrationNumber}.`;
+      setMessage(msg);
+      toast.success(msg);
       closeModal();
       if (page !== 0) {
         setPage(0);

@@ -49,15 +49,15 @@ export default function Signup() {
         </div>
 
         <div style={{ maxWidth: '420px' }}>
-          <h2 style={{ color: '#F3F5F2', fontSize: '28px', lineHeight: 1.2, marginBottom: '12px' }}>
+          <h2 style={{ color: '#FFFFFF', fontSize: '30px', lineHeight: 1.2, marginBottom: '12px' }}>
             Create your company workspace
           </h2>
-          <p style={{ color: '#B7C4BF', margin: 0, fontSize: '15px', lineHeight: 1.6 }}>
+          <p style={{ color: '#CBD5E1', margin: 0, fontSize: '15px', lineHeight: 1.6 }}>
             Register your organization to onboard drivers, issue secure PIN credentials, track safety incidents, and manage alert acknowledgements.
           </p>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#98A8A3', fontSize: '12px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#94A3B8', fontSize: '12.5px' }}>
           <ShieldAlert size={15} aria-hidden="true" />
           <span>Strict multi-tenant isolation enforced at database and API layers.</span>
         </div>
@@ -167,7 +167,7 @@ export default function Signup() {
 
           <p style={{ margin: '20px 0 0 0', textAlign: 'center', fontSize: '13px', color: 'var(--text-secondary)' }}>
             Already registered?{' '}
-            <Link to="/login" style={{ color: 'var(--text-primary)', fontWeight: 600, textDecoration: 'underline' }}>
+            <Link to="/login" style={{ color: 'var(--color-brand-primary)', fontWeight: 600, textDecoration: 'none' }}>
               Sign in
             </Link>
           </p>

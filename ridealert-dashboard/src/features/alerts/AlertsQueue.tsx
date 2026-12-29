@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, RefreshCw } from 'lucide-react';
+import { toast } from 'sonner';
 import { acknowledgeAlert, listAlerts } from '../../services/alertsApi';
 import { useRealtime } from '../../contexts/realtimeContextStore';
 import { EmptyState } from '../../components/EmptyState';
@@ -84,8 +85,11 @@ export default function AlertsQueue() {
       if (filter === 'OPEN') {
         setTotalElements((n) => Math.max(0, n - 1));
       }
+      toast.success(`Alert acknowledged for ${updated.driverName}.`);
     } catch (err) {
-      setError(parseApiError(err).message);
+      const msg = parseApiError(err).message;
+      setError(msg);
+      toast.error(msg);
     } finally {
       setAckingId(null);
     }
