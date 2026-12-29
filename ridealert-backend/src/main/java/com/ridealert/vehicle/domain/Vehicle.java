@@ -30,6 +30,9 @@ public class Vehicle {
     @Column(nullable = false)
     private boolean active;
 
+    @Column(name = "assigned_driver_id")
+    private UUID assignedDriverId;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -66,6 +69,17 @@ public class Vehicle {
 
     public void deactivate(Instant now) {
         this.active = false;
+        this.assignedDriverId = null;
+        this.updatedAt = now;
+    }
+
+    public void assignDriver(UUID driverId, Instant now) {
+        this.assignedDriverId = driverId;
+        this.updatedAt = now;
+    }
+
+    public void unassignDriver(Instant now) {
+        this.assignedDriverId = null;
         this.updatedAt = now;
     }
 
@@ -87,5 +101,9 @@ public class Vehicle {
 
     public boolean isActive() {
         return active;
+    }
+
+    public UUID getAssignedDriverId() {
+        return assignedDriverId;
     }
 }

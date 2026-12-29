@@ -11,6 +11,12 @@ import com.ridealert.common.security.AuthenticatedPrincipal;
 import com.ridealert.common.web.PageResponse;
 import com.ridealert.driver.domain.Driver;
 import com.ridealert.driver.domain.DriverRepository;
+import com.ridealert.fatigue.domain.FatigueEvent;
+import com.ridealert.fatigue.domain.FatigueEventRepository;
+import com.ridealert.trip.domain.Trip;
+import com.ridealert.trip.domain.TripRepository;
+import com.ridealert.vehicle.domain.Vehicle;
+import com.ridealert.vehicle.domain.VehicleRepository;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -20,6 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
@@ -30,6 +37,9 @@ public class AlertService {
 
     private final AlertRepository alertRepository;
     private final DriverRepository driverRepository;
+    private final FatigueEventRepository fatigueEventRepository;
+    private final TripRepository tripRepository;
+    private final VehicleRepository vehicleRepository;
     private final AuditService auditService;
     private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
@@ -37,12 +47,18 @@ public class AlertService {
     public AlertService(
             AlertRepository alertRepository,
             DriverRepository driverRepository,
+            FatigueEventRepository fatigueEventRepository,
+            TripRepository tripRepository,
+            VehicleRepository vehicleRepository,
             AuditService auditService,
             ApplicationEventPublisher eventPublisher,
             Clock clock
     ) {
         this.alertRepository = alertRepository;
         this.driverRepository = driverRepository;
+        this.fatigueEventRepository = fatigueEventRepository;
+        this.tripRepository = tripRepository;
+        this.vehicleRepository = vehicleRepository;
         this.auditService = auditService;
         this.eventPublisher = eventPublisher;
         this.clock = clock;
@@ -61,7 +77,34 @@ public class AlertService {
                         .filter(d -> d.getCompanyId().equals(companyId))
                         .collect(Collectors.toMap(Driver::getId, Function.identity()));
 
-        return PageResponse.from(page.map(alert -> toView(alert, driversById.get(alert.getDriverId()))));
+        Set<UUID> eventIds = page.getContent().stream().map(Alert::getFatigueEventId).collect(Collectors.toSet());
+        Map<UUID, FatigueEvent> eventsById = eventIds.isEmpty()
+                ? Map.of()
+                : fatigueEventRepository.findAllById(eventIds).stream()
+                        .filter(e -> e.getCompanyId().equals(companyId))
+                        .collect(Collectors.toMap(FatigueEvent::getId, Function.identity()));
+        Set<UUID> tripIds = eventsById.values().stream().map(FatigueEvent::getTripId).collect(Collectors.toSet());
+        Map<UUID, Trip> tripsById = tripIds.isEmpty()
+                ? Map.of()
+                : tripRepository.findAllById(tripIds).stream()
+                        .filter(t -> t.getCompanyId().equals(companyId))
+                        .collect(Collectors.toMap(Trip::getId, Function.identity()));
+        Set<UUID> vehicleIds = tripsById.values().stream()
+                .map(Trip::getVehicleId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<UUID, Vehicle> vehiclesById = vehicleIds.isEmpty()
+                ? Map.of()
+                : vehicleRepository.findAllById(vehicleIds).stream()
+                        .filter(v -> v.getCompanyId().equals(companyId))
+                        .collect(Collectors.toMap(Vehicle::getId, Function.identity()));
+
+        return PageResponse.from(page.map(alert -> {
+            FatigueEvent ev = eventsById.get(alert.getFatigueEventId());
+            Trip trip = ev != null ? tripsById.get(ev.getTripId()) : null;
+            Vehicle vehicle = (trip != null && trip.getVehicleId() != null) ? vehiclesById.get(trip.getVehicleId()) : null;
+            return toView(alert, driversById.get(alert.getDriverId()), vehicle);
+        }));
     }
 
     @Transactional
@@ -88,16 +131,26 @@ public class AlertService {
                     alert.getSeverity(), true, actor.usernameOrCode(), now
             ));
         }
-        return toView(alert, driver);
+        Vehicle vehicle = fatigueEventRepository.findById(alert.getFatigueEventId())
+                .filter(e -> e.getCompanyId().equals(actor.companyId()))
+                .flatMap(e -> tripRepository.findByCompanyIdAndId(actor.companyId(), e.getTripId()))
+                .map(Trip::getVehicleId)
+                .filter(Objects::nonNull)
+                .flatMap(vid -> vehicleRepository.findByCompanyIdAndId(actor.companyId(), vid))
+                .orElse(null);
+
+        return toView(alert, driver, vehicle);
     }
 
-    private static AlertView toView(Alert alert, Driver driver) {
+    private static AlertView toView(Alert alert, Driver driver, Vehicle vehicle) {
         return new AlertView(
                 alert.getId(),
                 alert.getFatigueEventId(),
                 alert.getDriverId(),
                 driver != null ? driver.getName() : "Unknown",
                 driver != null ? driver.getEmployeeCode() : null,
+                vehicle != null ? vehicle.getId() : null,
+                vehicle != null ? vehicle.getRegistrationNumber() : null,
                 alert.getSeverity(),
                 alert.isAcknowledged(),
                 alert.getAcknowledgedBy(),
@@ -113,6 +166,8 @@ public class AlertService {
             UUID driverId,
             String driverName,
             String employeeCode,
+            UUID vehicleId,
+            String vehicleRegistrationNumber,
             AlertSeverity severity,
             boolean acknowledged,
             UUID acknowledgedBy,

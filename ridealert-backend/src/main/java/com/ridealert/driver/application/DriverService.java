@@ -10,6 +10,8 @@ import com.ridealert.common.web.PageResponse;
 import com.ridealert.driver.api.DriverDtos;
 import com.ridealert.driver.domain.Driver;
 import com.ridealert.driver.domain.DriverRepository;
+import com.ridealert.vehicle.domain.VehicleAssignmentRepository;
+import com.ridealert.vehicle.domain.VehicleRepository;
 import com.ridealert.vehicle.domain.VehicleType;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -24,6 +26,8 @@ import java.util.UUID;
 public class DriverService {
 
     private final DriverRepository driverRepository;
+    private final VehicleRepository vehicleRepository;
+    private final VehicleAssignmentRepository vehicleAssignmentRepository;
     private final PasswordEncoder passwordEncoder;
     private final RefreshTokenService refreshTokenService;
     private final AuditService auditService;
@@ -31,12 +35,16 @@ public class DriverService {
 
     public DriverService(
             DriverRepository driverRepository,
+            VehicleRepository vehicleRepository,
+            VehicleAssignmentRepository vehicleAssignmentRepository,
             PasswordEncoder passwordEncoder,
             RefreshTokenService refreshTokenService,
             AuditService auditService,
             Clock clock
     ) {
         this.driverRepository = driverRepository;
+        this.vehicleRepository = vehicleRepository;
+        this.vehicleAssignmentRepository = vehicleAssignmentRepository;
         this.passwordEncoder = passwordEncoder;
         this.refreshTokenService = refreshTokenService;
         this.auditService = auditService;
@@ -106,8 +114,21 @@ public class DriverService {
     @Transactional
     public void softDelete(AuthenticatedPrincipal actor, UUID driverId, String ipAddress) {
         Driver driver = findActiveOrThrow(actor.companyId(), driverId);
-        driver.softDelete(clock.instant());
+        var now = clock.instant();
+        driver.softDelete(now);
         refreshTokenService.revokeAll(RefreshToken.SubjectType.DRIVER, driver.getId());
+
+        vehicleAssignmentRepository.findByCompanyIdAndDriverIdAndUnassignedAtIsNull(actor.companyId(), driverId)
+                .ifPresent(open -> {
+                    open.close(actor.subjectId(), now);
+                    vehicleAssignmentRepository.save(open);
+                });
+        vehicleRepository.findByCompanyIdAndAssignedDriverId(actor.companyId(), driverId)
+                .ifPresent(vehicle -> {
+                    vehicle.unassignDriver(now);
+                    vehicleRepository.save(vehicle);
+                });
+
         auditService.record(
                 actor.companyId(), AuditLog.ActorType.USER, actor.subjectId(),
                 "DRIVER_ARCHIVED", "DRIVER", driver.getId().toString(),

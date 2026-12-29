@@ -16,6 +16,8 @@ import com.ridealert.tenant.domain.Company;
 import com.ridealert.tenant.domain.CompanyRepository;
 import com.ridealert.trip.domain.Trip;
 import com.ridealert.trip.domain.TripRepository;
+import com.ridealert.vehicle.domain.Vehicle;
+import com.ridealert.vehicle.domain.VehicleRepository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -29,6 +31,8 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -43,6 +47,7 @@ public class FleetAnalyticsService {
     private final CompanyRepository companyRepository;
     private final DriverRepository driverRepository;
     private final TripRepository tripRepository;
+    private final VehicleRepository vehicleRepository;
     private final FatigueEventRepository eventRepository;
     private final AlertRepository alertRepository;
     private final Clock clock;
@@ -51,6 +56,7 @@ public class FleetAnalyticsService {
             CompanyRepository companyRepository,
             DriverRepository driverRepository,
             TripRepository tripRepository,
+            VehicleRepository vehicleRepository,
             FatigueEventRepository eventRepository,
             AlertRepository alertRepository,
             Clock clock
@@ -58,6 +64,7 @@ public class FleetAnalyticsService {
         this.companyRepository = companyRepository;
         this.driverRepository = driverRepository;
         this.tripRepository = tripRepository;
+        this.vehicleRepository = vehicleRepository;
         this.eventRepository = eventRepository;
         this.alertRepository = alertRepository;
         this.clock = clock;
@@ -103,11 +110,21 @@ public class FleetAnalyticsService {
         Map<UUID, Driver> drivers = driverRepository.findAllById(
                         trips.values().stream().map(Trip::getDriverId).collect(Collectors.toSet()))
                 .stream().collect(Collectors.toMap(Driver::getId, Function.identity()));
+        Set<UUID> vehicleIds = trips.values().stream()
+                .map(Trip::getVehicleId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<UUID, Vehicle> vehicles = vehicleIds.isEmpty()
+                ? Map.of()
+                : vehicleRepository.findAllById(vehicleIds).stream()
+                        .filter(v -> v.getCompanyId().equals(companyId))
+                        .collect(Collectors.toMap(Vehicle::getId, Function.identity()));
 
         return PageResponse.from(page.map(event -> {
             Trip trip = trips.get(event.getTripId());
             Driver driver = trip != null ? drivers.get(trip.getDriverId()) : null;
-            return toIncidentView(event, driver);
+            Vehicle vehicle = (trip != null && trip.getVehicleId() != null) ? vehicles.get(trip.getVehicleId()) : null;
+            return toIncidentView(event, driver, vehicle);
         }));
     }
 
@@ -122,9 +139,30 @@ public class FleetAnalyticsService {
 
         List<FatigueEvent> events = eventRepository.findDriverEventsInRange(
                 companyId, driverId, from, to, PageRequest.of(0, MAX_DRIVER_EVENTS_PER_QUERY));
-        List<IncidentView> incidents = events.stream()
+        List<FatigueEvent> incidentEvents = events.stream()
                 .filter(e -> e.getFatigueLevel() == FatigueLevel.WARNING || e.getFatigueLevel() == FatigueLevel.CRITICAL)
-                .map(e -> toIncidentView(e, driver))
+                .toList();
+        Map<UUID, Trip> tripsById = incidentEvents.isEmpty()
+                ? Map.of()
+                : tripRepository.findAllById(incidentEvents.stream().map(FatigueEvent::getTripId).collect(Collectors.toSet()))
+                        .stream().collect(Collectors.toMap(Trip::getId, Function.identity()));
+        Set<UUID> vehicleIds = tripsById.values().stream()
+                .map(Trip::getVehicleId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<UUID, Vehicle> vehiclesById = vehicleIds.isEmpty()
+                ? Map.of()
+                : vehicleRepository.findAllById(vehicleIds).stream()
+                        .filter(v -> v.getCompanyId().equals(companyId))
+                        .collect(Collectors.toMap(Vehicle::getId, Function.identity()));
+        List<IncidentView> incidents = incidentEvents.stream()
+                .map(e -> {
+                    Trip trip = tripsById.get(e.getTripId());
+                    Vehicle vehicle = (trip != null && trip.getVehicleId() != null)
+                            ? vehiclesById.get(trip.getVehicleId())
+                            : null;
+                    return toIncidentView(e, driver, vehicle);
+                })
                 .toList();
 
         long criticalCount = incidents.stream().filter(i -> i.fatigueLevel() == FatigueLevel.CRITICAL).count();
@@ -178,13 +216,15 @@ public class FleetAnalyticsService {
         }
     }
 
-    private static IncidentView toIncidentView(FatigueEvent e, Driver driver) {
+    private static IncidentView toIncidentView(FatigueEvent e, Driver driver, Vehicle vehicle) {
         return new IncidentView(
                 e.getId(),
                 e.getTripId(),
                 driver != null ? driver.getId() : null,
                 driver != null ? driver.getName() : "Unknown",
                 driver != null ? driver.getEmployeeCode() : null,
+                vehicle != null ? vehicle.getId() : null,
+                vehicle != null ? vehicle.getRegistrationNumber() : null,
                 e.getEventTimestamp(),
                 e.getFatigueLevel(),
                 e.getPrimarySignal(),
@@ -210,6 +250,8 @@ public class FleetAnalyticsService {
             UUID driverId,
             String driverName,
             String employeeCode,
+            UUID vehicleId,
+            String vehicleRegistrationNumber,
             Instant eventTimestamp,
             FatigueLevel fatigueLevel,
             PrimarySignal primarySignal,

@@ -15,6 +15,10 @@ public interface VehicleRepository extends JpaRepository<Vehicle, UUID> {
 
     Optional<Vehicle> findByCompanyIdAndId(UUID companyId, UUID id);
 
+    Optional<Vehicle> findByCompanyIdAndAssignedDriverId(UUID companyId, UUID assignedDriverId);
+
+    Optional<Vehicle> findByCompanyIdAndAssignedDriverIdAndActiveTrue(UUID companyId, UUID assignedDriverId);
+
     boolean existsByCompanyIdAndRegistrationNumberIgnoreCase(UUID companyId, String registrationNumber);
 
     boolean existsByCompanyIdAndRegistrationNumberIgnoreCaseAndIdNot(UUID companyId, String registrationNumber, UUID id);

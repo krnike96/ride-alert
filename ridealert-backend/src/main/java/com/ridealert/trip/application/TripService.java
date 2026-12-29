@@ -74,6 +74,10 @@ public class TripService {
             vehicleId = vehicleRepository.findByCompanyIdAndId(companyId, request.vehicleId())
                     .orElseThrow(() -> DomainException.notFound("Vehicle not found in this company."))
                     .getId();
+        } else {
+            vehicleId = vehicleRepository.findByCompanyIdAndAssignedDriverIdAndActiveTrue(companyId, driverId)
+                    .map(vehicle -> vehicle.getId())
+                    .orElse(null);
         }
 
         Instant now = clock.instant();
