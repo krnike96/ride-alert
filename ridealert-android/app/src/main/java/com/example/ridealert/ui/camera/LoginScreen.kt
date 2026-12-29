@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.ErrorOutline
@@ -53,6 +54,7 @@ import com.example.ridealert.ui.components.RideAlertPrimaryButton
 import com.example.ridealert.ui.components.SectionCard
 import com.example.ridealert.ui.components.StatusBanner
 import com.example.ridealert.ui.components.StatusTone
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import retrofit2.HttpException
 import java.io.IOException
@@ -155,6 +157,10 @@ fun LoginScreen(onLoginSuccess: (String) -> Unit) {
                 onValueChange = { employeeCode = it; errorMessage = null },
                 label = { Text("Employee Code") },
                 placeholder = { Text("DRV-001") },
+                keyboardOptions = KeyboardOptions(
+                    autoCorrectEnabled = false,
+                    imeAction = ImeAction.Next
+                ),
                 shape = MaterialTheme.shapes.small,
                 colors = fieldColors,
                 modifier = Modifier.fillMaxWidth(),
@@ -168,7 +174,11 @@ fun LoginScreen(onLoginSuccess: (String) -> Unit) {
                 onValueChange = { pin = it; errorMessage = null },
                 label = { Text("Driver PIN") },
                 visualTransformation = if (pinVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.NumberPassword,
+                    autoCorrectEnabled = false,
+                    imeAction = ImeAction.Next
+                ),
                 trailingIcon = {
                     IconButton(onClick = { pinVisible = !pinVisible }) {
                         Icon(
@@ -191,6 +201,10 @@ fun LoginScreen(onLoginSuccess: (String) -> Unit) {
                 onValueChange = { companyId = it; errorMessage = null },
                 label = { Text("Company ID (optional)") },
                 supportingText = { Text("Only needed if your fleet admin gave you a company code.") },
+                keyboardOptions = KeyboardOptions(
+                    autoCorrectEnabled = false,
+                    imeAction = ImeAction.Done
+                ),
                 shape = MaterialTheme.shapes.small,
                 colors = fieldColors,
                 modifier = Modifier.fillMaxWidth(),
@@ -241,6 +255,8 @@ fun LoginScreen(onLoginSuccess: (String) -> Unit) {
                             }
                             isLoading = false
                             onLoginSuccess(response.driver.id)
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (e: Exception) {
                             isLoading = false
                             errorMessage = when (e) {

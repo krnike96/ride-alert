@@ -3,9 +3,12 @@ package com.example.ridealert.data
 import android.content.Context
 import com.example.ridealert.BuildConfig
 import com.example.ridealert.data.local.SessionManager
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import okhttp3.Authenticator
+import okhttp3.Interceptor
 import okhttp3.OkHttpClient
-import okhttp3.Request
 import okhttp3.Response
 import okhttp3.Route
 import okhttp3.logging.HttpLoggingInterceptor
@@ -25,7 +28,7 @@ data class DriverLoginRequest(
     val employeeCode: String,
     val pin: String,
     val deviceIdentifier: String,
-    val appVersion: String = "2.0.0"
+    val appVersion: String = BuildConfig.VERSION_NAME
 )
 
 data class DriverSummaryDto(
@@ -122,37 +125,43 @@ interface RideAlertApi {
     suspend fun logout(@Body request: RefreshRequest)
 
     @GET("/api/v1/drivers/me")
-    suspend fun getDriverProfile(@Header("Authorization") bearer: String): DriverProfile
+    suspend fun getDriverProfile(@Header("Authorization") bearer: String? = null): DriverProfile
 
     @POST("/api/v1/trips")
     suspend fun startTrip(
-        @Header("Authorization") bearer: String,
+        @Header("Authorization") bearer: String? = null,
         @Body request: TripCreateRequest
     ): TripCreateResponse
 
     @PATCH("/api/v1/trips/{tripId}/end")
     suspend fun endTrip(
         @Path("tripId") tripId: String,
-        @Header("Authorization") bearer: String,
+        @Header("Authorization") bearer: String? = null,
         @Body request: EndTripRequest
     ): TripCreateResponse
 
     @POST("/api/v1/trips/{tripId}/fatigue-events")
     suspend fun reportFatigueEvent(
         @Path("tripId") tripId: String,
-        @Header("Authorization") bearer: String,
+        @Header("Authorization") bearer: String? = null,
         @Body request: FatigueEventRequest
     ): FatigueEventResponse
 
     @POST("/api/v1/trips/{tripId}/fatigue-events/batch")
     suspend fun reportFatigueEventsBatch(
         @Path("tripId") tripId: String,
-        @Header("Authorization") bearer: String,
+        @Header("Authorization") bearer: String? = null,
         @Body request: BatchFatigueEventRequest
     ): BatchSyncResponse
 }
 
 object ApiClient {
+
+    private val clientLock = Any()
+    private val refreshLock = Any()
+
+    private val _sessionExpired = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val sessionExpired: SharedFlow<Unit> = _sessionExpired.asSharedFlow()
 
     @Volatile
     private var apiInstance: RideAlertApi? = null
@@ -160,14 +169,20 @@ object ApiClient {
     private val unauthApi: RideAlertApi by lazy {
         Retrofit.Builder()
             .baseUrl(BuildConfig.API_BASE_URL)
-            .client(OkHttpClient.Builder().connectTimeout(30, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build())
+            .client(
+                OkHttpClient.Builder()
+                    .connectTimeout(30, TimeUnit.SECONDS)
+                    .readTimeout(30, TimeUnit.SECONDS)
+                    .writeTimeout(30, TimeUnit.SECONDS)
+                    .build()
+            )
             .addConverterFactory(GsonConverterFactory.create())
             .build()
             .create(RideAlertApi::class.java)
     }
 
     fun get(context: Context): RideAlertApi {
-        return apiInstance ?: synchronized(this) {
+        return apiInstance ?: synchronized(clientLock) {
             apiInstance ?: buildClient(context.applicationContext).also { apiInstance = it }
         }
     }
@@ -178,21 +193,51 @@ object ApiClient {
             level = if (BuildConfig.DEBUG) HttpLoggingInterceptor.Level.BASIC else HttpLoggingInterceptor.Level.NONE
         }
 
+        // Always attach the latest access token dynamically when the request omits an explicit header.
+        val authInterceptor = Interceptor { chain ->
+            val req = chain.request()
+            if (req.url.encodedPath.contains("/auth/") || req.header("Authorization") != null) {
+                chain.proceed(req)
+            } else {
+                val token = sessionManager.getAuthToken()
+                if (!token.isNullOrBlank()) {
+                    chain.proceed(req.newBuilder().header("Authorization", "Bearer $token").build())
+                } else {
+                    chain.proceed(req)
+                }
+            }
+        }
+
         val tokenAuthenticator = Authenticator { _: Route?, response: Response ->
             if (responseCount(response) >= 2 || response.request.url.encodedPath.contains("/auth/")) {
                 return@Authenticator null
             }
-            val refreshToken = sessionManager.getRefreshToken() ?: return@Authenticator null
-            synchronized(this) {
+            synchronized(refreshLock) {
+                val currentToken = sessionManager.getAuthToken()
+                val requestHeader = response.request.header("Authorization")
+                // If another thread already refreshed the token, retry immediately with the new one.
+                if (!currentToken.isNullOrBlank() && requestHeader != "Bearer $currentToken") {
+                    return@Authenticator response.request.newBuilder()
+                        .header("Authorization", "Bearer $currentToken")
+                        .build()
+                }
+
+                val refreshToken = sessionManager.getRefreshToken() ?: return@Authenticator null
                 val refreshed = try {
                     unauthApi.refreshSync(RefreshRequest(refreshToken)).execute()
                 } catch (_: Exception) {
                     return@Authenticator null
                 }
+
                 if (!refreshed.isSuccessful) {
-                    sessionManager.clearSession()
+                    // Only clear local session on definitive auth rejection, never on transient 5xx/429.
+                    if (refreshed.code() == 401 || refreshed.code() == 403) {
+                        sessionManager.clearSession()
+                        _sessionExpired.tryEmit(Unit)
+                    }
                     return@Authenticator null
                 }
+
                 val body = refreshed.body() ?: return@Authenticator null
                 sessionManager.saveAuthToken(body.accessToken)
                 body.refreshToken?.let { sessionManager.saveRefreshToken(it) }
@@ -207,6 +252,7 @@ object ApiClient {
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
+            .addInterceptor(authInterceptor)
             .authenticator(tokenAuthenticator)
             .addInterceptor(logging)
             .build()

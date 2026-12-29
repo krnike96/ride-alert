@@ -41,6 +41,7 @@ class EyeClosureAnalyzer(
                 val left = sample.leftEyeOpenProb
                 val right = sample.rightEyeOpenProb
                 if (left == null || right == null) {
+                    openStartedAt = null
                     return null
                 }
 
@@ -88,6 +89,7 @@ class EyeClosureAnalyzer(
         warningEmitted = false
         lastMicrosleepAt = null
         isEyesClosed = false
+        isFaceVisible = false
         hasSustainedOpen = false
     }
 }

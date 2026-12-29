@@ -18,14 +18,18 @@ import com.example.ridealert.data.FatigueEventRequest
 import com.example.ridealert.data.TripCreateRequest
 import com.example.ridealert.data.local.AppDatabase
 import com.example.ridealert.data.local.SessionManager
-import com.example.ridealert.data.local.TripEntity
+import retrofit2.HttpException
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
+import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 
 /**
- * Offline-first sync pipeline:
- * 1) Push pending trip starts (idempotent via clientTripId)
- * 2) Batch-upload pending fatigue events per trip (idempotent via clientEventId, writes server SyncLog)
- * 3) Push pending trip ends
+ * Offline-first sync pipeline scoped to the active authenticated driver:
+ * 1) Push pending trip starts (atomic SQL preserves PENDING_END if stopped mid-flight)
+ * 2) Batch-upload pending fatigue events per trip (idempotent via clientEventId)
+ * 3) Push pending trip ends only after all events for that trip are synced
  */
 class FatigueSyncWorker(
     appContext: Context,
@@ -33,45 +37,46 @@ class FatigueSyncWorker(
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
+        if (runAttemptCount >= MAX_RETRY_ATTEMPTS) {
+            return Result.failure()
+        }
+
         val sessionManager = SessionManager(applicationContext)
-        val token = sessionManager.getAuthToken() ?: return Result.retry()
-        val bearer = "Bearer $token"
+        val driverId = sessionManager.getDriverId()
+        if (sessionManager.getAuthToken().isNullOrBlank() || driverId.isNullOrBlank()) {
+            return Result.failure()
+        }
+
         val api = ApiClient.get(applicationContext)
         val db = AppDatabase.getDatabase(applicationContext)
         val tripDao = db.tripDao()
         val eventDao = db.fatigueEventDao()
         val deviceId = sessionManager.getOrCreateDeviceIdentifier()
-        var hadFailure = false
+        var hadRetryableFailure = false
 
-        // 1. Sync pending trip creates
-        for (trip in tripDao.getPendingCreates()) {
+        // 1. Sync pending trip creates for current driver
+        for (trip in tripDao.getPendingCreatesForDriver(driverId)) {
             try {
                 val created = api.startTrip(
-                    bearer,
-                    TripCreateRequest(
+                    request = TripCreateRequest(
                         clientTripId = trip.clientTripId,
                         deviceIdentifier = trip.deviceIdentifier,
                         startTimestamp = trip.startTimestampIso
                     )
                 )
-                val nextStatus = if (trip.status == TripEntity.STATUS_COMPLETED) {
-                    TripEntity.SYNC_PENDING_END
-                } else {
-                    TripEntity.SYNC_SYNCED
-                }
-                tripDao.markCreated(trip.clientTripId, created.id, nextStatus)
+                tripDao.markCreatedAtomic(trip.clientTripId, created.id)
             } catch (e: Exception) {
-                hadFailure = true
+                if (isRetryableError(e)) hadRetryableFailure = true
                 if (BuildConfig.DEBUG) Log.w("FatigueSyncWorker", "Trip create sync failed", e)
             }
         }
 
-        // 2. Batch-sync pending fatigue events grouped by trip
-        val pendingByTrip = eventDao.getPendingEvents().groupBy { it.clientTripId }
+        // 2. Batch-sync pending fatigue events grouped by trip for current driver
+        val pendingByTrip = eventDao.getPendingEventsForDriver(driverId).groupBy { it.clientTripId }
         for ((clientTripId, events) in pendingByTrip) {
             val serverTripId = tripDao.findById(clientTripId)?.serverTripId
             if (serverTripId == null) {
-                hadFailure = true
+                hadRetryableFailure = true
                 continue
             }
             for (chunk in events.chunked(200)) {
@@ -92,42 +97,57 @@ class FatigueSyncWorker(
                             )
                         }
                     )
-                    api.reportFatigueEventsBatch(serverTripId, bearer, req)
+                    api.reportFatigueEventsBatch(serverTripId, request = req)
                     eventDao.markSynced(chunk.map { it.clientEventId })
                 } catch (e: Exception) {
-                    hadFailure = true
+                    if (isRetryableError(e)) hadRetryableFailure = true
                     if (BuildConfig.DEBUG) Log.w("FatigueSyncWorker", "Batch event sync failed", e)
                 }
             }
         }
 
-        // 3. Sync pending trip ends
-        for (trip in tripDao.getPendingEnds()) {
+        // 3. Sync pending trip ends only once all events for that trip have synced
+        for (trip in tripDao.getPendingEndsForDriver(driverId)) {
             val serverTripId = trip.serverTripId ?: continue
             val endIso = trip.endTimestampIso ?: continue
+            if (eventDao.countPendingForTrip(trip.clientTripId) > 0) {
+                hadRetryableFailure = true
+                continue
+            }
             try {
-                api.endTrip(serverTripId, bearer, EndTripRequest(endIso))
+                api.endTrip(serverTripId, request = EndTripRequest(endIso))
                 tripDao.markSynced(trip.clientTripId)
             } catch (e: Exception) {
-                hadFailure = true
+                if (isRetryableError(e)) hadRetryableFailure = true
                 if (BuildConfig.DEBUG) Log.w("FatigueSyncWorker", "Trip end sync failed", e)
             }
         }
 
-        // 4. Prune synced local events older than 30 days to keep DB lean
-        val cutoffCal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
-            add(java.util.Calendar.DAY_OF_YEAR, -30)
+        // 4. Prune synced local events and completed trips older than 30 days
+        val cutoffCal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            add(Calendar.DAY_OF_YEAR, -30)
         }
-        val sdf = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US).apply {
-            timeZone = java.util.TimeZone.getTimeZone("UTC")
+        val sdf = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
         }
-        eventDao.deleteSyncedOlderThan(sdf.format(cutoffCal.time))
+        val cutoffIso = sdf.format(cutoffCal.time)
+        eventDao.deleteSyncedOlderThan(cutoffIso)
+        tripDao.deleteSyncedOlderThan(cutoffIso)
 
-        return if (hadFailure) Result.retry() else Result.success()
+        return if (hadRetryableFailure) Result.retry() else Result.success()
+    }
+
+    private fun isRetryableError(error: Exception): Boolean {
+        if (error is HttpException) {
+            val code = error.code()
+            return code == 408 || code == 429 || code >= 500
+        }
+        return true
     }
 
     companion object {
         private const val UNIQUE_WORK_NAME = "ridealert-offline-sync"
+        private const val MAX_RETRY_ATTEMPTS = 5
 
         fun enqueue(context: Context) {
             val request = OneTimeWorkRequestBuilder<FatigueSyncWorker>()
@@ -139,12 +159,16 @@ class FatigueSyncWorker(
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.SECONDS)
                 .build()
 
-            // APPEND_OR_REPLACE avoids canceling an in-flight batch upload on flaky networks
+            // KEEP coalesces bursts of offline events without chaining unbounded workers.
             WorkManager.getInstance(context).enqueueUniqueWork(
                 UNIQUE_WORK_NAME,
-                ExistingWorkPolicy.APPEND_OR_REPLACE,
+                ExistingWorkPolicy.KEEP,
                 request
             )
+        }
+
+        fun cancelAll(context: Context) {
+            WorkManager.getInstance(context).cancelUniqueWork(UNIQUE_WORK_NAME)
         }
     }
 }

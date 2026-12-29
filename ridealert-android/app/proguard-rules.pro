@@ -2,7 +2,7 @@
 -keepattributes Signature, InnerClasses, EnclosingMethod
 -keepattributes RuntimeVisibleAnnotations, RuntimeVisibleParameterAnnotations
 -keep class com.example.ridealert.data.** { *; }
--keep class com.example.ridealert.domain.model.** { *; }
+-keep class com.example.ridealert.domain.detection.** { *; }
 
 # Keep Gson field names
 -keepclassmembers,allowobfuscation class * {

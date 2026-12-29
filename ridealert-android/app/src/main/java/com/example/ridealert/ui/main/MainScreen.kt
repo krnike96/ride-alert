@@ -23,7 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -39,7 +39,7 @@ fun MainScreen(
     onLogout: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     val monitoringState by FatigueMonitoringService.state.collectAsState()
     val isDriving = monitoringState.isMonitoring
 
@@ -111,8 +111,8 @@ fun MainScreen(
                     CameraPreviewScreen(driverId = driverId)
                 } else {
                     when (selectedTab) {
-                        1 -> ActivityScreen()
-                        2 -> ProfileScreen(onLogout = onLogout)
+                        1 -> ActivityScreen(driverId = driverId)
+                        2 -> ProfileScreen(driverId = driverId, onLogout = onLogout)
                     }
                 }
             }

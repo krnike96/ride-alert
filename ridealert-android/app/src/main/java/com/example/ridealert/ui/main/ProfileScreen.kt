@@ -45,10 +45,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.example.ridealert.BuildConfig
 import com.example.ridealert.data.ApiClient
+import com.example.ridealert.data.RefreshRequest
+import com.example.ridealert.data.local.AppDatabase
 import com.example.ridealert.data.local.SessionManager
 import com.example.ridealert.service.FatigueMonitoringService
 import com.example.ridealert.theme.DeepSlate
@@ -62,26 +67,41 @@ import com.example.ridealert.ui.components.SectionCard
 import com.example.ridealert.ui.components.StatusBanner
 import com.example.ridealert.ui.components.StatusPill
 import com.example.ridealert.ui.components.StatusTone
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import retrofit2.HttpException
 
 @Composable
-fun ProfileScreen(onLogout: () -> Unit = {}) {
+fun ProfileScreen(driverId: String, onLogout: () -> Unit = {}) {
     val context = LocalContext.current
     val sessionManager = remember { SessionManager(context) }
+    val db = remember { AppDatabase.getDatabase(context) }
     val coroutineScope = rememberCoroutineScope()
     val monitoringState by FatigueMonitoringService.state.collectAsState()
+    val pendingSyncCount by remember(driverId) { db.fatigueEventDao().observePendingCountForDriver(driverId) }
+        .collectAsState(initial = 0)
 
     var profile by remember { mutableStateOf(sessionManager.getCachedProfile()) }
-    var isOffline by remember { mutableStateOf(false) }
+    var statusNotice by remember { mutableStateOf<String?>(null) }
     var isLoading by remember { mutableStateOf(profile == null) }
     var confirmLogout by remember { mutableStateOf(false) }
 
-    val hasCamera = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-    val hasLocation = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-    val hasNotifications = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    fun checkCamera() = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+    fun checkLocation() = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    fun checkNotifications() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
     } else {
         true
+    }
+
+    var hasCamera by remember { mutableStateOf(checkCamera()) }
+    var hasLocation by remember { mutableStateOf(checkLocation()) }
+    var hasNotifications by remember { mutableStateOf(checkNotifications()) }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        hasCamera = checkCamera()
+        hasLocation = checkLocation()
+        hasNotifications = checkNotifications()
     }
 
     fun openAppSettings() {
@@ -92,20 +112,22 @@ fun ProfileScreen(onLogout: () -> Unit = {}) {
     }
 
     fun refreshProfile() {
-        val token = sessionManager.getAuthToken() ?: run {
-            isLoading = false
-            isOffline = true
-            return
-        }
         coroutineScope.launch {
             try {
-                val fresh = ApiClient.get(context).getDriverProfile("Bearer $token")
+                val fresh = ApiClient.get(context).getDriverProfile()
                 sessionManager.saveCachedProfile(fresh)
                 profile = fresh
-                isOffline = false
+                statusNotice = null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: HttpException) {
+                statusNotice = if (e.code() == 401 || e.code() == 403) {
+                    "Your session could not be verified. Sign out and sign in again."
+                } else {
+                    "Offline mode: showing your saved driver profile."
+                }
             } catch (_: Exception) {
-                // Keep raw server details and exceptions hidden from the driver.
-                isOffline = true
+                statusNotice = "Offline mode: showing your saved driver profile."
             } finally {
                 isLoading = false
             }
@@ -137,9 +159,9 @@ fun ProfileScreen(onLogout: () -> Unit = {}) {
             )
         }
 
-        if (isOffline && profile != null) {
+        if (statusNotice != null && profile != null) {
             StatusBanner(
-                text = "Offline mode: showing your saved driver profile.",
+                text = statusNotice!!,
                 tone = StatusTone.AMBER,
                 icon = Icons.Outlined.CloudOff,
                 actionLabel = "Retry",
@@ -319,21 +341,33 @@ fun ProfileScreen(onLogout: () -> Unit = {}) {
     }
 
     if (confirmLogout) {
+        val message = buildString {
+            if (monitoringState.isMonitoring) {
+                append("Monitoring is currently active. Signing out will stop the active trip. ")
+            }
+            if (pendingSyncCount > 0) {
+                append("You have $pendingSyncCount unsynced safety event(s) stored locally that will upload the next time you sign in to this account.")
+            } else {
+                append("You will need your employee code and PIN to sign in again.")
+            }
+        }
         AlertDialog(
             onDismissRequest = { confirmLogout = false },
             title = { Text("Sign out of RideAlert?") },
-            text = {
-                Text(
-                    if (monitoringState.isMonitoring) {
-                        "Monitoring is currently active. Signing out will stop the active trip and clear your session on this device."
-                    } else {
-                        "You will need your employee code and PIN to sign in again."
-                    }
-                )
-            },
+            text = { Text(message) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmLogout = false
+                    val refreshToken = sessionManager.getRefreshToken()
+                    if (!refreshToken.isNullOrBlank()) {
+                        coroutineScope.launch {
+                            try {
+                                ApiClient.get(context).logout(RefreshRequest(refreshToken))
+                            } catch (_: Exception) {
+                                // Best-effort server logout; local session clears regardless.
+                            }
+                        }
+                    }
                     onLogout()
                 }) {
                     Text("Sign out", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
@@ -366,7 +400,8 @@ private fun ProfileRow(label: String, value: String) {
             text = value,
             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
             color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(start = RideAlertSpacing.lg)
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1f).padding(start = RideAlertSpacing.lg)
         )
     }
 }
