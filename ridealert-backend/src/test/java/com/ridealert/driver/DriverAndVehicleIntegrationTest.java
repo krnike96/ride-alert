@@ -242,8 +242,14 @@ class DriverAndVehicleIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.assignedDriverId").value(d2Id));
 
-        // Driver D2 logs in and starts trip WITHOUT vehicleId -> backend stamps V2
+        // Driver D2 logs in, sees assigned vehicle on /drivers/me, and starts trip WITHOUT vehicleId -> backend stamps V2
         String driverToken = loginDriver(companyAId, "DRV-102", "222222");
+        mockMvc.perform(get("/api/v1/drivers/me")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + driverToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.assignedVehicleId").value(v2Id))
+                .andExpect(jsonPath("$.assignedVehicleRegistrationNumber").value("MH12CR0002"))
+                .andExpect(jsonPath("$.assignedVehicleType").value("CAR"));
         String tripJson = mockMvc.perform(post("/api/v1/trips")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + driverToken)
                         .contentType(MediaType.APPLICATION_JSON)

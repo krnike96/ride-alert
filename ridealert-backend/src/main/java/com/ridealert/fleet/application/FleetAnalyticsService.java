@@ -169,8 +169,12 @@ public class FleetAnalyticsService {
         long tripCount = tripRepository.countDriverTripsInRange(companyId, driverId, from, to);
         boolean active = tripRepository.isDriverActiveSince(companyId, driverId, clock.instant().minus(ACTIVE_TRIP_LOOKBACK));
 
+        Vehicle assignedVehicle = vehicleRepository
+                .findByCompanyIdAndAssignedDriverIdAndActiveTrue(companyId, driverId)
+                .orElse(null);
+
         return new DriverOverviewResponse(
-                DriverService.toResponse(driver),
+                DriverService.toResponse(driver, assignedVehicle),
                 date,
                 zoneId.getId(),
                 active ? "ACTIVE" : "INACTIVE",

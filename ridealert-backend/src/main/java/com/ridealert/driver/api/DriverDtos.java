@@ -40,7 +40,10 @@ public final class DriverDtos {
             String emergencyContact,
             boolean hasLicence,
             VehicleType defaultVehicleType,
-            boolean active
+            boolean active,
+            UUID assignedVehicleId,
+            String assignedVehicleRegistrationNumber,
+            VehicleType assignedVehicleType
     ) {
     }
 }

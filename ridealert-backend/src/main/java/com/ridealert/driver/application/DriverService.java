@@ -10,9 +10,11 @@ import com.ridealert.common.web.PageResponse;
 import com.ridealert.driver.api.DriverDtos;
 import com.ridealert.driver.domain.Driver;
 import com.ridealert.driver.domain.DriverRepository;
+import com.ridealert.vehicle.domain.Vehicle;
 import com.ridealert.vehicle.domain.VehicleAssignmentRepository;
 import com.ridealert.vehicle.domain.VehicleRepository;
 import com.ridealert.vehicle.domain.VehicleType;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -20,7 +22,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 public class DriverService {
@@ -90,14 +95,22 @@ public class DriverService {
 
     @Transactional(readOnly = true)
     public PageResponse<DriverDtos.DriverResponse> list(UUID companyId, Pageable pageable) {
-        return PageResponse.from(driverRepository.findAllByCompanyIdAndDeletedAtIsNull(companyId, pageable)
-                .map(DriverService::toResponse));
+        Page<Driver> page = driverRepository.findAllByCompanyIdAndDeletedAtIsNull(companyId, pageable);
+        Set<UUID> driverIds = page.getContent().stream().map(Driver::getId).collect(Collectors.toSet());
+        Map<UUID, Vehicle> vehiclesByDriverId = driverIds.isEmpty()
+                ? Map.of()
+                : vehicleRepository.findAllByCompanyIdAndAssignedDriverIdInAndActiveTrue(companyId, driverIds)
+                        .stream()
+                        .collect(Collectors.toMap(Vehicle::getAssignedDriverId, Function.identity()));
+        return PageResponse.from(page.map(d -> toResponse(d, vehiclesByDriverId.get(d.getId()))));
     }
 
     @Transactional(readOnly = true)
     public DriverDtos.DriverResponse getById(UUID companyId, UUID driverId) {
         Driver driver = findActiveOrThrow(companyId, driverId);
-        return toResponse(driver);
+        Vehicle assigned = vehicleRepository.findByCompanyIdAndAssignedDriverIdAndActiveTrue(companyId, driverId)
+                .orElse(null);
+        return toResponse(driver, assigned);
     }
 
     @Transactional
@@ -146,10 +159,17 @@ public class DriverService {
     }
 
     public static DriverDtos.DriverResponse toResponse(Driver d) {
+        return toResponse(d, null);
+    }
+
+    public static DriverDtos.DriverResponse toResponse(Driver d, Vehicle assignedVehicle) {
         return new DriverDtos.DriverResponse(
                 d.getId(), d.getEmployeeCode(), d.getName(), d.getAddress(),
                 d.getPersonalContact(), d.getEmergencyContact(), d.isHasLicence(),
-                d.getDefaultVehicleType(), d.isActive()
+                d.getDefaultVehicleType(), d.isActive(),
+                assignedVehicle != null ? assignedVehicle.getId() : null,
+                assignedVehicle != null ? assignedVehicle.getRegistrationNumber() : null,
+                assignedVehicle != null ? assignedVehicle.getVehicleType() : null
         );
     }
 }
