@@ -17,6 +17,9 @@ springdoc:
 
 app:
   open-api-enabled: true
+  cookie:
+    secure: false
+    same-site: Lax
   cors:
     allowed-origins:
       - http://localhost:5173

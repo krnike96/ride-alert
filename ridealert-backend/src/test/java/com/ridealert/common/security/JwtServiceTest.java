@@ -27,6 +27,8 @@ class JwtServiceTest {
             ),
             new AppProperties.CorsProperties(List.of("http://localhost:5173")),
             new AppProperties.RetentionProperties(90),
+            new AppProperties.CookieProperties(false, "Lax"),
+            new AppProperties.RateLimitProperties(30),
             false
     );
 

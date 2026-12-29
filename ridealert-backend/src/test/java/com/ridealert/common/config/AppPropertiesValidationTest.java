@@ -26,6 +26,8 @@ class AppPropertiesValidationTest {
                 ),
                 new AppProperties.CorsProperties(origins),
                 new AppProperties.RetentionProperties(90),
+                new AppProperties.CookieProperties(true, "Lax"),
+                new AppProperties.RateLimitProperties(30),
                 false
         );
     }

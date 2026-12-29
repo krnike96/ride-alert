@@ -39,6 +39,7 @@ public class AdminAuthService {
     private final AuditService auditService;
     private final AppProperties.JwtProperties jwtProperties;
     private final Clock clock;
+    private final String dummyHash;
 
     public AdminAuthService(
             CompanyRepository companyRepository,
@@ -58,6 +59,7 @@ public class AdminAuthService {
         this.auditService = auditService;
         this.jwtProperties = appProperties.jwt();
         this.clock = clock;
+        this.dummyHash = passwordEncoder.encode("timing-mitigation-placeholder-secret");
     }
 
     @Transactional
@@ -102,14 +104,19 @@ public class AdminAuthService {
         Instant now = clock.instant();
 
         User user = userRepository.findByEmailIgnoreCaseOrUsernameIgnoreCase(identifier, identifier)
-                .orElseThrow(() -> DomainException.unauthorized("Invalid credentials."));
+                .orElse(null);
+
+        if (user == null) {
+            passwordEncoder.matches(request.password(), dummyHash);
+            throw DomainException.unauthorized("Invalid credentials.");
+        }
 
         if (!user.isActive() || user.isLocked(now)) {
             auditService.record(
                     user.getCompanyId(), AuditLog.ActorType.USER, user.getId(),
                     "ADMIN_LOGIN_BLOCKED", "USER", user.getId().toString(), Map.of(), ipAddress
             );
-            throw DomainException.unauthorized("Invalid credentials or account temporarily locked.");
+            throw DomainException.unauthorized("Invalid credentials.");
         }
 
         if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {

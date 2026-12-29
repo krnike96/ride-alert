@@ -20,8 +20,40 @@ public record AppProperties(
         @Valid @NotNull JwtProperties jwt,
         @Valid @NotNull CorsProperties cors,
         @Valid @NotNull RetentionProperties retention,
+        @Valid CookieProperties cookie,
+        @Valid RateLimitProperties rateLimit,
         boolean openApiEnabled
 ) {
+    public AppProperties {
+        if (cookie == null) {
+            cookie = new CookieProperties(true, "Lax");
+        }
+        if (rateLimit == null) {
+            rateLimit = new RateLimitProperties(30);
+        }
+    }
+
+    public record CookieProperties(
+            boolean secure,
+            @NotBlank String sameSite
+    ) {
+        @AssertTrue(message = "app.cookie.same-site must be Strict, Lax, or None")
+        public boolean isValidSameSite() {
+            return "Strict".equalsIgnoreCase(sameSite)
+                    || "Lax".equalsIgnoreCase(sameSite)
+                    || "None".equalsIgnoreCase(sameSite);
+        }
+
+        @AssertTrue(message = "app.cookie.same-site=None requires app.cookie.secure=true")
+        public boolean isNoneSecure() {
+            return !"None".equalsIgnoreCase(sameSite) || secure;
+        }
+    }
+
+    public record RateLimitProperties(
+            @Min(1) @Max(10000) int authRequestsPerMinute
+    ) {
+    }
     public record JwtProperties(
             @NotBlank(message = "app.jwt.secret (JWT_SECRET) must be set")
             String secret,

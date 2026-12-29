@@ -13,12 +13,14 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
+import java.util.Set;
 
 @Component
 public class StompAuthChannelInterceptor implements ChannelInterceptor {
 
     private static final String BEARER_PREFIX = "Bearer ";
     private static final String TENANT_TOPIC_PREFIX = "/topic/companies/";
+    private static final Set<String> ALLOWED_TOPIC_SUFFIXES = Set.of("events", "trips", "alerts");
 
     private final JwtService jwtService;
 
@@ -37,6 +39,8 @@ public class StompAuthChannelInterceptor implements ChannelInterceptor {
             handleConnect(accessor);
         } else if (StompCommand.SUBSCRIBE.equals(accessor.getCommand())) {
             handleSubscribe(accessor);
+        } else if (StompCommand.SEND.equals(accessor.getCommand())) {
+            throw new AccessDeniedException("Client STOMP SEND frames are not permitted.");
         }
         return message;
     }
@@ -65,6 +69,10 @@ public class StompAuthChannelInterceptor implements ChannelInterceptor {
         String expectedPrefix = TENANT_TOPIC_PREFIX + auth.principal().companyId() + "/";
         if (destination == null || !destination.startsWith(expectedPrefix)) {
             throw new AccessDeniedException("Cross-tenant or unauthorized STOMP subscription denied.");
+        }
+        String suffix = destination.substring(expectedPrefix.length());
+        if (!ALLOWED_TOPIC_SUFFIXES.contains(suffix)) {
+            throw new AccessDeniedException("Subscription to unsupported topic denied.");
         }
     }
 
