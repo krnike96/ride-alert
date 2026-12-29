@@ -51,9 +51,8 @@ captures/
 .cxx/
 generated/
 
-# Keep Standalone Release APK tracked
-!apk/
-!apk/*.apk
+# Keep Standalone Release APK ignored until Phase 7 release pipeline
+# (old forked APK was removed; build signed release APKs via CI/releases)
 
 # 6. Scratch & Diagnostic Scripts
 scratch/
