@@ -1,216 +1,187 @@
-# 🛡️ RideAlert — Real-Time Multi-Tenant Driver Fatigue & Safety Ecosystem
+# RideAlert
 
-RideAlert is a production-grade, real-time driver monitoring and safety ecosystem engineered to prevent road accidents caused by driver fatigue, micro-sleeps, and sudden physical impacts/falls. 
+RideAlert is a multi-tenant driver fatigue detection and fleet safety platform. The Android client performs on-device eye-closure and vehicle-motion analysis with offline-first persistence, syncs trip and fatigue event metadata to a Spring Boot backend backed by PostgreSQL, and streams live updates to a React fleet operations dashboard over STOMP/WebSocket.
 
-The platform operates as a **Multi-Tenant SaaS architecture**, allowing transport companies and fleet operators to register, manage driver fleets with strict data isolation, and monitor live vehicle telematics through a real-time web command dashboard.
-
----
-
-## 🌐 Live Production Deployments & Mobile App
-
-| Component | Platform / Host | Live Link / Asset |
-| :--- | :--- | :--- |
-| **Web Dashboard** | **Vercel** | [Live Fleet Dashboard](https://ridealert-dashboard.vercel.app) |
-| **Backend API** | **Render (Node.js)** | [`https://ridealert-backend-lo8w.onrender.com`](https://ridealert-backend-lo8w.onrender.com) |
-| **Database** | **Neon (AWS US-East)** | Serverless PostgreSQL (Prisma ORM) |
-| **Android App** | **Standalone APK** | [📱 **Direct 1-Click Download (24 MB)**](https://raw.githubusercontent.com/sagarkumarpatel/RideAlert/main/apk/RideAlert.apk) |
+The original forked Node.js baseline is preserved in git at tag `v0-forked-baseline`. The legacy `ridealert-backend-node/` directory and stale forked APK have been retired.
 
 ---
 
-## 📱 Mobile App Download & Installation Guide
+## Repository Structure
 
-You can install and run the standalone RideAlert mobile client directly on any Android device without Android Studio:
-
-### 📥 1-Click Direct Download:
-
-[![Direct Download APK](https://img.shields.io/badge/Direct_Download-RideAlert.apk_(24.9_MB)-10B981?style=for-the-badge&logo=android&logoColor=white)](https://raw.githubusercontent.com/sagarkumarpatel/RideAlert/main/apk/RideAlert.apk)
-
-👉 **[📲 Click Here to Instantly Download RideAlert.apk](https://raw.githubusercontent.com/sagarkumarpatel/RideAlert/main/apk/RideAlert.apk)** *(Starts downloading immediately in your browser — no GitHub preview page)*
-
-### 📲 Quick Installation Steps:
-1. Download **`RideAlert.apk`** to your Android phone (via Chrome, WhatsApp, or Google Drive).
-2. Tap the downloaded file in your **Downloads** folder or notification shade.
-3. If prompted by Android, enable **"Allow from this source"** (or *Install unknown apps*).
-4. Tap **Install** and open **RideAlert**.
-5. Grant **Camera** and **Location** permissions when prompted.
-6. Log in with your **Driver ID** created on the dashboard, tap **Start Driving**, and you are live!
-
----
-
-## 🚀 1. System Architecture & Real-Time Flow
-
-```
-   ┌────────────────────────────────────────────────────────┐
-   │             Edge Device (Android Client)               │
-   │  • Front Camera: Google ML Kit Face & Eye Detection    │
-   │  • Hardware Sensors: Accelerometer & Gyroscope Fusion  │
-   │  • Offline Resilience: SQLite Room DB + WorkManager    │
-   └───────────────────────────┬────────────────────────────┘
-                               │
-                      HTTPS / REST Payloads
-                               │
-                               ▼
-   ┌────────────────────────────────────────────────────────┐
-   │            Backend Server (Node.js & Express)          │
-   │  • Tenant Validation & JWT Scoping (companyId)         │
-   │  • Prisma ORM Engine                                   │
-   │  • Socket.io Room Partitioning: io.to(companyId)       │
-   └─────────────┬───────────────────────────┬──────────────┘
-                 │                           │
-          PostgreSQL Pooler          WebSockets Stream
-                 │                           │
-                 ▼                           ▼
-   ┌───────────────────────────┐ ┌───────────────────────────┐
-   │    Neon Cloud Database    │ │   React Web Dashboard     │
-   │  • Multi-Tenant Tables    │ │  • Zero-Latency Live Feed │
-   │  • Event Logs & Telemetry │ │  • Leaflet GPS Nav Links  │
-   │  • Relational Schema      │ │  • 3D Animated Background │
-   └───────────────────────────┘ └───────────────────────────┘
-```
-
-1. **Edge Detection (Android App):** Runs continuous, local computer vision (ML Kit) and hardware sensor analysis directly on the device. No video frames leave the device, preserving privacy and eliminating network latency.
-2. **Instant Event Ingestion (Backend API):** When a threshold is crossed (Warning/Critical fatigue or sudden impact), the client immediately dispatches a JSON payload to the backend via Retrofit over HTTPS.
-3. **Offline Sync Guarantee (Room DB + WorkManager):** If the vehicle passes through an area without cellular network coverage, incidents are safely persisted in a local Room database and automatically dispatched once connectivity is restored.
-4. **Live Telemetry Broadcast (Socket.io):** The backend saves the event to Neon PostgreSQL and immediately broadcasts it via **Socket.io** room channels (`io.to(companyId).emit('fatigue_event', payload)`). The web dashboard updates instantly without HTTP polling.
-
----
-
-## 🏢 2. Multi-Tenant Architecture & Data Isolation
-
-RideAlert enforces strict tenant boundary isolation at every layer:
-
-* **Company Registration:** Organizations register via `/api/auth/admin-signup` with their `companyName`, `email`, and `username`.
-* **Database Row-Level Scoping:** PostgreSQL schema utilizes mandatory `companyId` foreign keys across `User`, `Driver`, `Vehicle`, `Trip`, `FatigueEvent`, and `Alert` models.
-* **Authentication Scoping:** JWT tokens issued upon login embed the admin's `companyId`. Middleware verifies that all subsequent fleet management queries are strictly constrained to the authenticated tenant.
-* **Socket.io Room Partitioning:** Admin dashboard connections join a tenant-scoped socket room (`socket.join(companyId)`). Live alerts triggered by a driver are routed exclusively to that company's room, preventing cross-tenant data leakage.
-
----
-
-## 👁️ 3. Eye & Drowsiness Detection Logic (In-Depth)
-
-Face and eye tracking are computed entirely on the edge device using Google ML Kit:
-
-* **Detection Engine:** Google ML Kit Vision API (`FaceDetection`).
-* **Settings:** `PERFORMANCE_MODE_FAST`, `CLASSIFICATION_MODE_ALL`.
-* **Eye Openness Metric:** ML Kit calculates continuous probabilities `leftEyeOpenProbability` and `rightEyeOpenProbability` ($0.0 \le p \le 1.0$).
-
-### Detection Thresholds (`EyeStateTracker.kt`):
-* **Closure Threshold:** An eye is registered as closed if `OpenProbability < 0.3f`. Both eyes must fall below this threshold simultaneously (`leftEyeOpen < 0.3f && rightEyeOpen < 0.3f`).
-* **Warning Alert (Drowsiness):** Continuous closure for **$\ge 1000\text{ ms}$ (1.0 second)** triggers a `WARNING` fatigue event.
-* **Critical Alert (Micro-Sleep):** Continuous closure for **$\ge 2000\text{ ms}$ (2.0 seconds)** triggers a `CRITICAL` fatigue event.
-
-### Alert Escalation:
-* Once `CRITICAL` fatigue is detected, the device sounds an urgent alarm (using the system's default alarm ringtone), triggers a continuous haptic pulse sequence (`[0, 500, 200, 500, 200, 500]`), and renders a full-screen red emergency overlay.
-* The incident with driver ID, timestamp, and GPS coordinates is dispatched to the backend and broadcast live to the fleet dashboard.
-
----
-
-## 🚨 4. Sudden Movement & Fall Detection Logic (In-Depth)
-
-The mobile client detects harsh braking, vehicle swerving, and falls using device hardware sensors:
-
-* **Hardware Sensors:** Android `SensorManager` subscribing to `TYPE_ACCELEROMETER` and `TYPE_GYROSCOPE` at `SENSOR_DELAY_NORMAL`.
-
-### Detection Thresholds (`DriftPatternDetector.kt`):
-* **Acceleration Spike (Impact / Hard Braking):** The instantaneous G-force magnitude is calculated as:
-  $$\text{Magnitude} = \sqrt{x^2 + y^2 + z^2}$$
-  If the calculated force exceeds **$15.0\text{ m/s}^2$** (standard gravity is $\approx 9.8\text{ m/s}^2$), a `CRITICAL` motion event is triggered.
-* **Angular Velocity (Sharp Swerve / Drift):** If the absolute delta between consecutive gyroscope $X$ or $Y$ axis readings exceeds **$2.0\text{ rad/s}$**, a `CRITICAL` motion event is triggered.
-* **Debounce Throttling:** A hardcoded **$2000\text{ ms}$ (2-second)** cooldown window prevents multiple duplicated alerts during an ongoing event.
-
----
-
-## ✨ 5. Dashboard UI/UX & Live Navigation
-
-* **Glassmorphism Design System:** The dashboard features translucent frosted glass panels with dynamic contrast borders and responsive typography.
-* **3D Animated Background:** Features a full-screen, responsive 3D animated mesh gradient powered by `@firecms/neat` and Three.js.
-* **Live Incident Map (Leaflet OpenStreetMap):** Automatically centers and plots color-coded pins for critical (Red) and warning (Orange) incidents.
-* **Turn-by-Turn GPS Navigation Links:** Every incident card and map popup includes a direct turn-by-turn navigation deep-link:
-  ```text
-  https://www.google.com/maps/dir/?api=1&destination=LATITUDE,LONGITUDE
-  ```
-  Clicking the navigation icon opens Google Maps or Apple Maps with directions directly to the driver's location.
-
----
-
-## 🛠️ 6. Tech Stack & Repository Structure
-
-```
-RideAlert/
-├── apk/                        # Standalone Android APK for direct distribution
-│   └── RideAlert.apk
-├── ridealert-android/          # Android Native Client (Kotlin, Jetpack Compose, ML Kit)
-├── ridealert-backend-node/     # Node.js API & Socket.io Server (Express, Prisma, TypeScript)
-├── ridealert-dashboard/        # React 19 Fleet Dashboard (Vite, Tailwind, Leaflet, Neat)
+```text
+ride-alert/
+├── compose.yaml               # Local PostgreSQL 16 Docker Compose service
+├── .env.example               # Environment variable template for local database
+├── ridealert-backend/         # Java 21 / Spring Boot 3.5.16 REST + STOMP API
+├── ridealert-dashboard/       # React 19 / TypeScript / Vite 8 fleet dashboard
+├── ridealert-android/         # Kotlin / Jetpack Compose / CameraX / ML Kit client
 └── README.md
 ```
 
-### Technologies Used:
-* **Mobile Client:** Kotlin, Jetpack Compose, CameraX, Google ML Kit Vision, Android SensorManager, Room Database, WorkManager, Retrofit, OkHttp.
-* **Backend Services:** Node.js, Express 5, TypeScript, Prisma ORM, PostgreSQL (Neon Cloud), Socket.io, JWT, Bcrypt.
-* **Web Dashboard:** React 19, Vite, React Router DOM, Recharts, React-Leaflet, Leaflet, `@firecms/neat`, Socket.io-client.
+---
+
+## Architecture Overview
+
+```text
++-----------------------------------+
+|      Android Edge Client          |
+|  CameraX + ML Kit (on-device)     |
+|  Accelerometer / Gyro / Light     |
+|  Room v3 + WorkManager sync       |
+|  EncryptedSharedPreferences       |
++-----------------+-----------------+
+                  |
+        HTTPS / REST (/api/v1)
+        JWT + Refresh Rotation
+                  |
+                  v
++-----------------------------------+
+|    Spring Boot 3.5.16 Backend     |
+|  Java 21, Spring Security 6       |
+|  Flyway V1-V3, Bucket4j           |
+|  Tenant-scoped JPA repositories   |
+|  STOMP WebSocket Broker (/ws)     |
++--------+-----------------+--------+
+         |                 |
+   PostgreSQL 16     STOMP /topic/
+   (UTC TIMESTAMPTZ)  companies/{id}/*
+         |                 |
+         v                 v
++----------------+ +-------------------------------+
+|  PostgreSQL    | |  React 19 Web Dashboard       |
+|  Multi-tenant  | |  In-memory JWT + HttpOnly     |
+|  isolated data | |  refresh cookie, live alerts, |
+|  & audit logs  | |  Leaflet map, Recharts views  |
++----------------+ +-------------------------------+
+```
 
 ---
 
-## 💻 7. Local Development Setup
+## Module Summaries
+
+### Backend (`ridealert-backend/`)
+- **Stack:** Java 21, Spring Boot `3.5.16`, Spring Security 6 (OAuth2 Resource Server JWT), PostgreSQL 16, Flyway (`V1` to `V3`), Spring WebSocket/STOMP, Bucket4j, SpringDoc OpenAPI (`dev` profile only), Testcontainers, ArchUnit.
+- **Security Controls:**
+  - Fail-closed startup (no default `dev` profile; requires explicit profile and strong Base64 `JWT_SECRET` >= 256 bits).
+  - BCrypt (cost 12) password/PIN hashing, login timing mitigation, account lockout with post-expiry reset, and generic `"Invalid credentials."` responses.
+  - Refresh token SHA-256 hashing, `PESSIMISTIC_WRITE` rotation locking, reuse detection revoking all subject sessions, explicit `app.cookie.secure` / `app.cookie.same-site`, `Origin` validation for cookie auth endpoints, and `Cache-Control: no-store` on token responses.
+  - Strict channel separation: web `USER` refresh tokens require HttpOnly cookies; mobile `DRIVER` tokens use request/response body.
+  - Rate limiting on `/api/v1/auth/**` using normalized endpoint categories and bounded idle/oldest eviction.
+  - Strict CORS allowlist (no wildcards), tenant-scoped queries across REST and STOMP, rejection of client STOMP `SEND` frames, exact subscribe suffix allowlist (`events`, `trips`, `alerts`), RFC 7807 ProblemDetail error responses (`400`/`401`/`403`/`404`/`405`/`409`/`429`/`500`) without leaking stack traces or PII.
+
+### Web Dashboard (`ridealert-dashboard/`)
+- **Stack:** React `19.2.8`, TypeScript `7.1.2`, Vite `8.2.2`, React Router `7.18.3`, Axios, `@stomp/stompjs`, Leaflet + React-Leaflet, Recharts, `lucide-react`, bundled Latin font subsets (`Manrope`, `Inter`, `IBM Plex Mono`).
+- **Design System:** Industrial safety palette (`#17252D` Deep Slate, `#F3F5F2` Mist, `#F2A900` Signal Amber, `#D94841` Alert Red), light mode default with dark mode support, CSS custom properties, pinned viewport sidebar, and route-level lazy loading with Rolldown chunk splitting.
+- **Screens:** Sign In (`/login`), Register Fleet (`/signup`), Overview (`/`) with hourly stacked bar chart and incident map preview, Live Incidents Map (`/live`), Alert Queue (`/alerts`), Safety Events (`/events` with detail drawer), Analytics (`/analytics`, bounded 90-day client query with cap warnings and daily summary table), Drivers (`/drivers`, `/add-driver`, `/drivers/:driverId` with Overview/Trips/Safety Events tabs), Vehicles (`/vehicles`), and Settings (`/settings` with theme toggle, read-only session details, and admin-only data retention cleanup).
+- **Resilience:** In-memory access token with HttpOnly refresh cookie, cross-tab refresh locking (`navigator.locks`), silent refresh syncing into `AuthContext` and STOMP `beforeConnect`, auth-generation guards, debounced realtime updates, abort/sequence guards against stale responses, `Escape`/scroll-lock/focus-restore dialogs, and CSP/security headers in `vercel.json`.
+
+### Android Client (`ridealert-android/`)
+- **Stack:** Kotlin `2.3.20`, AGP `9.0.1`, Jetpack Compose Material 3, Navigation 3, CameraX `1.4.0` inside `LifecycleService`, ML Kit Face Detection `16.1.6`, Room `2.8.5` (KSP `2.3.16`), WorkManager `2.10.0`, Retrofit `2.11.0`, OkHttp, EncryptedSharedPreferences (`AES256_SIV` / `AES256_GCM`).
+- **Detection Engine (Pure Unit-Tested Domain Layer):**
+  - `EyeClosureAnalyzer`: episode-based closure tracking (`WARNING` at prolonged closure, `CRITICAL` microsleep), treats `NoFaceDetected` separately from eyes open, requires sustained eyes-open to clear warning state.
+  - `DriftAnalyzer`: accelerometer and gyroscope anomaly detection with `CRITICAL` preemption over active `WARNING` debounce windows.
+  - `LightConditionClassifier` & `FatigueFusionEngine`: graduated dual-signal fusion with low-light motion fallback, monotonic `elapsedRealtime()` clock, thread-safe transitions, and explicit manual acknowledgment required for `CRITICAL` alarms.
+- **Offline-First & Hardening:**
+  - All monitoring (CameraX `ImageAnalysis`, ML Kit, sensors, GPS, alarms, Room writes) executes inside `FatigueMonitoringService` so detection continues across tab switches and backgrounding.
+  - Escalated `CRITICAL` fusion state persists and syncs as `CRITICAL`.
+  - Room queries and WorkManager sync are strictly scoped by `driverId` to prevent cross-driver leakage on shared devices.
+  - Atomic `markCreatedAtomic` preserves `PENDING_END` if a trip ends mid-flight; `endTrip` waits until all events for that trip have synced; non-destructive Room setup preserves unsynced records.
+  - Dynamic OkHttp token interceptor, locked refresh double-check clearing session only on `401`/`403`, automatic redirect to Login on session expiry, high-priority notification channel for `CRITICAL` alerts, bounded `WakeLock`, audio focus, DND-safe volume handling, and `ToneGenerator` fallback.
+  - Cleartext traffic disabled in release builds (debug localhost override only); `cloud-backup` and `device-transfer` explicitly exclude preferences and database files.
+
+---
+
+## Core API Contract (`/api/v1`)
+
+| Area | Endpoint | Method | Roles |
+| :--- | :--- | :--- | :--- |
+| Auth | `/api/v1/auth/admin/signup` | `POST` | Public |
+| Auth | `/api/v1/auth/admin/login` | `POST` | Public |
+| Auth | `/api/v1/auth/driver/login` | `POST` | Public |
+| Auth | `/api/v1/auth/refresh` | `POST` | Cookie (`USER`) / Body (`DRIVER`) |
+| Auth | `/api/v1/auth/logout` | `POST` | Public |
+| Drivers | `/api/v1/drivers` | `GET`, `POST` | `ADMIN`, `OPERATOR` |
+| Drivers | `/api/v1/drivers/me` | `GET` | `DRIVER` |
+| Drivers | `/api/v1/drivers/{id}` | `DELETE` | `ADMIN`, `OPERATOR` |
+| Drivers | `/api/v1/drivers/{id}/reset-pin` | `POST` | `ADMIN`, `OPERATOR` |
+| Vehicles | `/api/v1/vehicles` | `GET`, `POST` | `ADMIN`, `OPERATOR`, `DRIVER` |
+| Trips | `/api/v1/trips` | `GET`, `POST` | `ADMIN`, `OPERATOR`, `DRIVER` |
+| Trips | `/api/v1/trips/{tripId}/end` | `PATCH` | `DRIVER` |
+| Fatigue | `/api/v1/trips/{tripId}/fatigue-events` | `POST` | `DRIVER` |
+| Fatigue | `/api/v1/trips/{tripId}/fatigue-events/batch` | `POST` | `DRIVER` |
+| Alerts | `/api/v1/alerts` | `GET` | `ADMIN`, `OPERATOR` |
+| Alerts | `/api/v1/alerts/{id}/acknowledge` | `PATCH` | `ADMIN`, `OPERATOR` |
+| Fleet | `/api/v1/fleet/summary` | `GET` | `ADMIN`, `OPERATOR` |
+| Fleet | `/api/v1/fleet/incidents` | `GET` | `ADMIN`, `OPERATOR` |
+| Fleet | `/api/v1/fleet/drivers/{driverId}/overview` | `GET` | `ADMIN`, `OPERATOR` |
+| Fleet | `/api/v1/fleet/drivers/{driverId}/fatigue-trend` | `GET` | `ADMIN`, `OPERATOR` |
+| Fleet | `/api/v1/fleet/retention/run` | `POST` | `ADMIN` |
+
+**STOMP WebSocket Endpoint:** `/ws` (authenticated on `CONNECT` with `Authorization: Bearer <token>` for `ADMIN` and `OPERATOR` roles; client `SEND` frames denied).
+**Server Broadcast Topics:** `/topic/companies/{companyId}/events`, `/topic/companies/{companyId}/trips`, `/topic/companies/{companyId}/alerts`.
+
+---
+
+## Local Development
 
 ### Prerequisites
-* Node.js (v18+)
-* PostgreSQL running locally (or a free Neon database connection string)
-* Android Studio (Ladybug / Koala / Electric Eel or newer)
+- Java 21 (Temurin JDK 21 recommended)
+- Docker & Docker Compose
+- Node.js 20+ (tested on Node `24.15.0`)
+- Android SDK 36 (for building/running `ridealert-android/`)
 
-### 1. Backend Setup
+### 1. Start PostgreSQL
 ```bash
-cd ridealert-backend-node
-npm install
-
-# Configure environment variables in .env
-# DATABASE_URL="postgresql://user:password@localhost:5432/ridealert"
-# JWT_SECRET="your-super-secret-key"
-# PORT=3000
-
-npx prisma db push
-npm run dev
+docker compose up -d
 ```
-Backend starts on `http://localhost:3000`.
 
-### 2. Dashboard Setup
+### 2. Start Backend (`ridealert-backend/`)
 ```bash
-cd ../ridealert-dashboard
-npm install
-npm run dev
+cd ridealert-backend
+export JWT_SECRET="$(openssl rand -base64 48)"
+./mvnw spring-boot:run -Dspring-boot.run.profiles=dev
 ```
-Dashboard opens on `http://localhost:5173`.
+Health check: `http://127.0.0.1:8080/actuator/health`  
+Swagger UI (`dev` profile only): `http://127.0.0.1:8080/swagger-ui.html`
 
-### 3. Android Client Setup
-1. Open the **`ridealert-android`** folder directly in **Android Studio**.
-2. Allow Gradle to sync dependencies.
-3. In `RideAlertApi.kt`, ensure `BASE_URL` points to your backend:
-   ```kotlin
-   private const val BASE_URL = "https://ridealert-backend-lo8w.onrender.com/"
-   ```
-4. Click **Run (Shift + F10)** on a connected physical Android device.
+### 3. Start Web Dashboard (`ridealert-dashboard/`)
+```bash
+cd ridealert-dashboard
+npm install
+npm run dev -- --host 127.0.0.1 --port 5173
+```
+Dashboard URL: `http://127.0.0.1:5173/`
+
+### 4. Build and Run Android App (`ridealert-android/`)
+For an Android emulator, default `API_BASE_URL` targets `http://10.0.2.2:8080/`.  
+For a physical USB device with `adb reverse`:
+```bash
+adb reverse tcp:8080 tcp:8080
+cd ridealert-android
+./gradlew assembleDebug -PapiBaseUrl=http://127.0.0.1:8080/
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
 
 ---
 
-## 🔌 8. REST Endpoints & Socket Specifications
+## Verification Commands
 
-### Core REST Endpoints:
-* `POST /api/auth/admin-signup`: Registers a new tenant organization and creates the master administrator account.
-* `POST /api/auth/admin-login`: Authenticates an admin using email/username and password, returning a scoped JWT.
-* `POST /api/auth/driver-login`: Authenticates an edge driver client using `driverId`.
-* `POST /api/trips`: Initiates a new monitoring shift for a driver.
-* `PATCH /api/trips/:tripId/end`: Concludes an active driving shift.
-* `POST /api/trips/:tripId/fatigue-events`: Ingests a new facial fatigue or sensor motion incident with GPS telemetry.
-* `GET /api/fleet/summary`: Retrieves tenant-scoped summary KPIs and active drivers count.
-* `GET /api/fleet/incidents`: Fetches incident event history with GPS coordinates for map plotting.
+```bash
+# Backend (38 tests including Testcontainers PostgreSQL and ArchUnit)
+cd ridealert-backend && ./mvnw -B test
 
-### Socket.io Event Channels:
-* `fatigue_event`: Real-time push payload dispatched to `io.to(companyId)` when drowsiness or micro-sleep is reported.
-* `fall_detected`: Dispatched to `io.to(companyId)` upon high G-force accelerometer or gyro drift detection.
-* `trip_status_change`: Dispatched when a driver starts or finishes a trip to update active vehicle counts instantly.
+# Web Dashboard (typecheck, oxlint, Vitest 12 tests, production Vite build)
+cd ridealert-dashboard && npm run typecheck && npm run lint && npm test && npm run build
+
+# Android App (pure domain unit tests + debug APK build)
+cd ridealert-android && ./gradlew --no-daemon testDebugUnitTest assembleDebug
+```
 
 ---
 
-## 📄 License
-This project is licensed under the ISC License.
+## Remaining Deployment Items (Phase 7)
+
+- Add `ridealert-backend/Dockerfile`, `.dockerignore`, and `application-prod.yml` (with reverse proxy `server.forward-headers-strategy` and health probes).
+- Add `.github/workflows/` CI pipeline covering backend, web, and Android checks.
+- Replace placeholder Android release `API_BASE_URL` (`https://api.ridealert.example/`) and `applicationId` (`com.example.ridealert`) with production values before signing a release APK.
+- Configure production cross-site cookie strategy (same-site domain proxy or `COOKIE_SAME_SITE=None` with `COOKIE_SECURE=true`).
