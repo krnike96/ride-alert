@@ -36,7 +36,7 @@ function IncidentChartTooltip({ active, payload }: CustomTooltipProps) {
         borderRadius: '10px',
         padding: '10px 12px',
         boxShadow: 'var(--shadow-floating)',
-        minWidth: '150px',
+        minWidth: '156px',
         fontSize: '12px',
         color: 'var(--text-primary)',
       }}
@@ -46,14 +46,14 @@ function IncidentChartTooltip({ active, payload }: CustomTooltipProps) {
       </div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '3px' }}>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: 'var(--text-secondary)' }}>
-          <span style={{ width: '8px', height: '8px', borderRadius: '2px', background: '#D94841', display: 'inline-block' }} />
+          <span style={{ width: '8px', height: '8px', borderRadius: '2px', background: 'var(--chart-bar-critical)', display: 'inline-block' }} />
           Critical
         </span>
         <span className="mono" style={{ fontWeight: 600 }}>{row.critical}</span>
       </div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: 'var(--text-secondary)' }}>
-          <span style={{ width: '8px', height: '8px', borderRadius: '2px', background: '#F2A900', display: 'inline-block' }} />
+          <span style={{ width: '8px', height: '8px', borderRadius: '2px', background: 'var(--chart-bar-warning)', display: 'inline-block' }} />
           Warning
         </span>
         <span className="mono" style={{ fontWeight: 600 }}>{row.warning}</span>
@@ -124,24 +124,24 @@ export function IncidentActivityChart({
           alignItems: 'center',
           gap: '16px',
           flexWrap: 'wrap',
-          fontSize: '12px',
+          fontSize: '12.5px',
           color: 'var(--text-secondary)',
         }}
       >
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-          <span style={{ width: '10px', height: '10px', borderRadius: '3px', background: '#F2A900', display: 'inline-block' }} />
+          <span style={{ width: '10px', height: '10px', borderRadius: '3px', background: 'var(--chart-bar-warning)', display: 'inline-block' }} />
           Warning
           <strong className="mono" style={{ color: 'var(--text-primary)' }}>{warningTotal}</strong>
         </span>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-          <span style={{ width: '10px', height: '10px', borderRadius: '3px', background: '#D94841', display: 'inline-block' }} />
+          <span style={{ width: '10px', height: '10px', borderRadius: '3px', background: 'var(--chart-bar-critical)', display: 'inline-block' }} />
           Critical
           <strong className="mono" style={{ color: 'var(--text-primary)' }}>{criticalTotal}</strong>
         </span>
       </div>
 
       <ResponsiveContainer width="100%" height={height}>
-        <BarChart data={data} margin={{ top: 4, right: 8, left: -12, bottom: 4 }} barCategoryGap="24%">
+        <BarChart data={data} margin={{ top: 4, right: 8, left: -12, bottom: 4 }} barCategoryGap="26%">
           <CartesianGrid strokeDasharray="3 3" stroke="var(--border-default)" vertical={false} />
           <XAxis
             dataKey="label"
@@ -158,19 +158,19 @@ export function IncidentActivityChart({
             allowDecimals={false}
             width={40}
           />
-          <Tooltip content={<IncidentChartTooltip />} cursor={{ fill: 'var(--bg-surface-hover)', opacity: 0.7 }} />
+          <Tooltip content={<IncidentChartTooltip />} cursor={{ fill: 'var(--bg-surface-subtle)', opacity: 0.7 }} />
           <Bar
             dataKey="warning"
             name="Warning"
             stackId="events"
-            fill="#F2A900"
+            fill="var(--chart-bar-warning)"
             maxBarSize={24}
           />
           <Bar
             dataKey="critical"
             name="Critical"
             stackId="events"
-            fill="#D94841"
+            fill="var(--chart-bar-critical)"
             radius={[4, 4, 0, 0]}
             maxBarSize={24}
           />

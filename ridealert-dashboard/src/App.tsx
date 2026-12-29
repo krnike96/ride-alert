@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { Toaster } from 'sonner';
 import {
   Activity,
   BarChart3,
@@ -41,24 +42,46 @@ const Signup = lazy(() => import('./features/auth/Signup'));
 
 type ThemeMode = 'light' | 'dark';
 
-const NAV_ITEMS = [
-  { to: '/', label: 'Overview', icon: LayoutDashboard },
-  { to: '/live', label: 'Live Incidents', icon: MapPin },
-  { to: '/alerts', label: 'Alert Queue', icon: Bell },
-  { to: '/events', label: 'Safety Events', icon: Activity },
-  { to: '/analytics', label: 'Analytics', icon: BarChart3 },
-  { to: '/drivers', label: 'Drivers', icon: Users },
-  { to: '/vehicles', label: 'Vehicles', icon: Truck },
-  { to: '/add-driver', label: 'Add Driver', icon: UserPlus },
-  { to: '/settings', label: 'Settings', icon: Settings },
+const NAV_GROUPS = [
+  {
+    label: 'Monitor',
+    items: [
+      { to: '/', label: 'Overview', icon: LayoutDashboard },
+      { to: '/live', label: 'Live Incidents', icon: MapPin },
+      { to: '/alerts', label: 'Alert Queue', icon: Bell },
+      { to: '/events', label: 'Safety Events', icon: Activity },
+      { to: '/analytics', label: 'Analytics', icon: BarChart3 },
+    ],
+  },
+  {
+    label: 'Operations',
+    items: [
+      { to: '/drivers', label: 'Drivers', icon: Users },
+      { to: '/vehicles', label: 'Vehicles', icon: Truck },
+      { to: '/add-driver', label: 'Add Driver', icon: UserPlus },
+    ],
+  },
+  {
+    label: 'System',
+    items: [
+      { to: '/settings', label: 'Settings', icon: Settings },
+    ],
+  },
 ];
+
+const ALL_NAV_ITEMS = NAV_GROUPS.flatMap((g) => g.items);
 
 function RouteFallback() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-      <Skeleton height={36} width="260px" />
-      <Skeleton height={120} />
-      <Skeleton height={240} />
+      <Skeleton height={34} width="240px" />
+      <div className="ra-kpi-grid">
+        <Skeleton height={116} />
+        <Skeleton height={116} />
+        <Skeleton height={116} />
+        <Skeleton height={116} />
+      </div>
+      <Skeleton height={280} />
     </div>
   );
 }
@@ -69,6 +92,14 @@ function readStoredTheme(): ThemeMode {
   } catch {
     return 'light';
   }
+}
+
+function getInitials(handle: string): string {
+  const clean = handle.trim();
+  if (!clean) return 'RA';
+  const parts = clean.split(/[\s._-]+/).filter(Boolean);
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+  return clean.slice(0, 2).toUpperCase();
 }
 
 function AppShell({
@@ -95,7 +126,7 @@ function AppShell({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [mobileOpen]);
 
-  const activeNav = NAV_ITEMS.find((item) =>
+  const activeNav = ALL_NAV_ITEMS.find((item) =>
     item.to === '/' ? location.pathname === '/' : location.pathname.startsWith(item.to)
   );
   const currentTitle = activeNav?.label ?? (location.pathname.startsWith('/drivers/') ? 'Driver Profile' : 'RideAlert');
@@ -110,13 +141,19 @@ function AppShell({
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: collapsed ? 'center' : 'space-between' }}>
           <Link to="/" className="app-brand" onClick={() => setMobileOpen(false)}>
             <img src="/assets/logo/logo-symbol.svg" alt="RideAlert" className="app-brand-mark" />
-            {!collapsed && <span>RideAlert</span>}
+            {!collapsed && (
+              <div style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.15 }}>
+                <span>RideAlert</span>
+                <span style={{ fontSize: '11px', fontWeight: 500, color: 'var(--text-sidebar-muted)' }}>
+                  Fleet Safety
+                </span>
+              </div>
+            )}
           </Link>
           {mobileOpen && (
             <button
               type="button"
               className="ra-btn ra-btn-ghost ra-btn-icon"
-              style={{ color: '#F3F5F2' }}
               onClick={() => setMobileOpen(false)}
               aria-label="Close navigation menu"
             >
@@ -126,23 +163,28 @@ function AppShell({
         </div>
 
         <nav className="app-nav">
-          {NAV_ITEMS.map(({ to, label, icon: Icon }) => {
-            const isActive = to === '/' ? location.pathname === '/' : location.pathname.startsWith(to);
-            return (
-              <Link
-                key={to}
-                to={to}
-                className={`app-nav-link${isActive ? ' active' : ''}`}
-                title={collapsed ? label : undefined}
-                aria-label={label}
-                aria-current={isActive ? 'page' : undefined}
-                onClick={() => setMobileOpen(false)}
-              >
-                <Icon size={18} aria-hidden="true" style={{ flexShrink: 0 }} />
-                {!collapsed && <span>{label}</span>}
-              </Link>
-            );
-          })}
+          {NAV_GROUPS.map((group) => (
+            <div key={group.label} className="app-nav-group">
+              {!collapsed && <div className="app-nav-group-label">{group.label}</div>}
+              {group.items.map(({ to, label, icon: Icon }) => {
+                const isActive = to === '/' ? location.pathname === '/' : location.pathname.startsWith(to);
+                return (
+                  <Link
+                    key={to}
+                    to={to}
+                    className={`app-nav-link${isActive ? ' active' : ''}`}
+                    title={collapsed ? label : undefined}
+                    aria-label={label}
+                    aria-current={isActive ? 'page' : undefined}
+                    onClick={() => setMobileOpen(false)}
+                  >
+                    <Icon size={17} aria-hidden="true" style={{ flexShrink: 0 }} />
+                    {!collapsed && <span>{label}</span>}
+                  </Link>
+                );
+              })}
+            </div>
+          ))}
         </nav>
 
         <div className="app-sidebar-footer">
@@ -153,7 +195,7 @@ function AppShell({
             title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           >
-            {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+            {collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
             {!collapsed && <span>Collapse</span>}
           </button>
           <button
@@ -162,9 +204,9 @@ function AppShell({
             onClick={() => void logout()}
             title={collapsed ? 'Sign out' : undefined}
             aria-label="Sign out"
-            style={{ color: '#FFACA8' }}
+            style={{ color: 'var(--status-critical-text)' }}
           >
-            <LogOut size={18} aria-hidden="true" style={{ flexShrink: 0 }} />
+            <LogOut size={17} aria-hidden="true" style={{ flexShrink: 0 }} />
             {!collapsed && <span>Sign out</span>}
           </button>
         </div>
@@ -192,31 +234,59 @@ function AppShell({
             <button
               type="button"
               onClick={onToggleTheme}
-              className="ra-btn ra-btn-sm"
+              className="ra-btn ra-btn-sm ra-btn-ghost"
               aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} theme`}
+              title={`Switch to ${theme === 'light' ? 'dark' : 'light'} theme`}
             >
-              {theme === 'light' ? <Moon size={14} aria-hidden="true" /> : <Sun size={14} aria-hidden="true" />}
+              {theme === 'light' ? <Moon size={15} aria-hidden="true" /> : <Sun size={15} aria-hidden="true" />}
               <span>{theme === 'light' ? 'Dark' : 'Light'}</span>
             </button>
             {session?.handle && (
-              <span
-                className="mono"
+              <Link
+                to="/settings"
                 title={session.handle}
                 style={{
-                  fontSize: '12px',
-                  color: 'var(--text-secondary)',
-                  padding: '4px 8px',
-                  borderRadius: 'var(--radius-control)',
-                  background: 'var(--bg-surface-subtle)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  textDecoration: 'none',
+                  padding: '3px 10px 3px 4px',
+                  borderRadius: '999px',
                   border: '1px solid var(--border-default)',
-                  maxWidth: '180px',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
+                  background: 'var(--bg-surface)',
+                  maxWidth: '190px',
                 }}
               >
-                {session.handle}
-              </span>
+                <span
+                  style={{
+                    width: '26px',
+                    height: '26px',
+                    borderRadius: '50%',
+                    background: 'var(--color-brand-soft)',
+                    color: 'var(--color-brand-text)',
+                    fontSize: '11px',
+                    fontWeight: 700,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
+                  }}
+                >
+                  {getInitials(session.handle)}
+                </span>
+                <span
+                  style={{
+                    fontSize: '12.5px',
+                    fontWeight: 500,
+                    color: 'var(--text-primary)',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {session.handle}
+                </span>
+              </Link>
             )}
           </div>
         </header>
@@ -315,6 +385,7 @@ export default function App() {
       <RealtimeProvider>
         <BrowserRouter>
           <AppRoutes theme={theme} onToggleTheme={toggleTheme} />
+          <Toaster position="bottom-right" richColors theme={theme} />
         </BrowserRouter>
       </RealtimeProvider>
     </AuthProvider>

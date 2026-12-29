@@ -376,8 +376,8 @@ export default function AnalyticsPage() {
                     cursor={{ fill: 'var(--bg-surface-hover)', opacity: 0.7 }}
                   />
                   <Legend />
-                  <Bar dataKey="warning" name="Warning" stackId="a" fill="#F2A900" radius={[0, 0, 0, 0]} />
-                  <Bar dataKey="critical" name="Critical" stackId="a" fill="#D94841" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="warning" name="Warning" stackId="a" fill="var(--chart-bar-warning)" radius={[0, 0, 0, 0]} />
+                  <Bar dataKey="critical" name="Critical" stackId="a" fill="var(--chart-bar-critical)" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>

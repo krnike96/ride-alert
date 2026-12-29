@@ -201,28 +201,28 @@ export default function DashboardOverview() {
               label="Active drivers"
               value={summary?.activeDrivers ?? 0}
               meta="Trips active in last 2 hours"
-              icon={<Users size={15} aria-hidden="true" style={{ color: 'var(--text-muted)' }} />}
+              icon={<Users size={16} aria-hidden="true" />}
             />
             <MetricCard
               label="Fatigue flags"
               value={summary?.fatigueFlags ?? 0}
               meta={`Warnings and critical on ${selectedDate}`}
               tone={(summary?.fatigueFlags ?? 0) > 0 ? 'amber' : 'default'}
-              icon={<AlertTriangle size={15} aria-hidden="true" style={{ color: 'var(--text-muted)' }} />}
+              icon={<AlertTriangle size={16} aria-hidden="true" />}
             />
             <MetricCard
               label="Critical events"
               value={summary?.criticalEvents ?? 0}
               meta={`Recorded on ${selectedDate}`}
               tone={(summary?.criticalEvents ?? 0) > 0 ? 'critical' : 'default'}
-              icon={<AlertOctagon size={15} aria-hidden="true" style={{ color: 'var(--text-muted)' }} />}
+              icon={<AlertOctagon size={16} aria-hidden="true" />}
             />
             <MetricCard
               label="Open alerts"
               value={summary?.unacknowledgedAlerts ?? 0}
               meta="Company-wide awaiting review"
               tone={(summary?.unacknowledgedAlerts ?? 0) > 0 ? 'critical' : 'default'}
-              icon={<Bell size={15} aria-hidden="true" style={{ color: 'var(--text-muted)' }} />}
+              icon={<Bell size={16} aria-hidden="true" />}
             />
           </>
         )}

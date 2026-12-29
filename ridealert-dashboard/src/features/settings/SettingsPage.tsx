@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Moon, ShieldCheck, Sun, Trash2 } from 'lucide-react';
+import { toast } from 'sonner';
 import { useAuth } from '../../contexts/authContextStore';
 import { runRetention } from '../../services/fleetApi';
 import { getBrowserZoneId } from '../../lib/dateUtils';
@@ -35,8 +36,11 @@ export default function SettingsPage({
     try {
       const result = await runRetention();
       setRetentionResult(result);
+      toast.success(`Deleted ${result.deletedEvents} expired event${result.deletedEvents === 1 ? '' : 's'}.`);
     } catch (err) {
-      setRetentionError(parseApiError(err).message);
+      const msg = parseApiError(err).message;
+      setRetentionError(msg);
+      toast.error(msg);
     } finally {
       setRunning(false);
       setConfirmOpen(false);

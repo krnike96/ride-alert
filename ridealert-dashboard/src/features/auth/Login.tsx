@@ -39,15 +39,15 @@ export default function Login() {
         </div>
 
         <div style={{ maxWidth: '420px' }}>
-          <h2 style={{ color: '#F3F5F2', fontSize: '28px', lineHeight: 1.2, marginBottom: '12px' }}>
+          <h2 style={{ color: '#FFFFFF', fontSize: '30px', lineHeight: 1.2, marginBottom: '12px' }}>
             Fleet safety control center
           </h2>
-          <p style={{ color: '#B7C4BF', margin: 0, fontSize: '15px', lineHeight: 1.6 }}>
+          <p style={{ color: '#CBD5E1', margin: 0, fontSize: '15px', lineHeight: 1.6 }}>
             Monitor fatigue warnings, critical microsleep alerts, and driver safety events across your organization with tenant-isolated real-time updates.
           </p>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#98A8A3', fontSize: '12px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#94A3B8', fontSize: '12.5px' }}>
           <ShieldAlert size={15} aria-hidden="true" />
           <span>On-device detection. Camera frames never leave the driver device.</span>
         </div>
@@ -121,7 +121,7 @@ export default function Login() {
 
           <p style={{ margin: '20px 0 0 0', textAlign: 'center', fontSize: '13px', color: 'var(--text-secondary)' }}>
             Need a fleet workspace?{' '}
-            <Link to="/signup" style={{ color: 'var(--text-primary)', fontWeight: 600, textDecoration: 'underline' }}>
+            <Link to="/signup" style={{ color: 'var(--color-brand-primary)', fontWeight: 600, textDecoration: 'none' }}>
               Register fleet
             </Link>
           </p>

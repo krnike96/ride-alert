@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { KeyRound, Plus, Search, Trash2 } from 'lucide-react';
+import { toast } from 'sonner';
 import { archiveDriver, listDrivers, resetDriverPin } from '../../services/driversApi';
 import { parseApiError } from '../../lib/apiClient';
 import { EmptyState } from '../../components/EmptyState';
@@ -71,7 +72,9 @@ export default function DriversList() {
       await archiveDriver(archiveTarget.id);
       setDrivers((prev) => prev.filter((d) => d.id !== archiveTarget.id));
       setTotalElements((n) => Math.max(0, n - 1));
-      setMessage(`Archived ${archiveTarget.name} (${archiveTarget.employeeCode}). Historical safety records remain preserved.`);
+      const msg = `Archived ${archiveTarget.name} (${archiveTarget.employeeCode}). Historical safety records remain preserved.`;
+      setMessage(msg);
+      toast.success(msg);
       setArchiveTarget(null);
     } catch (err) {
       setError(parseApiError(err).message);
@@ -93,7 +96,9 @@ export default function DriversList() {
     setError(null);
     try {
       await resetDriverPin(pinTarget.id, trimmed);
-      setMessage(`PIN reset for ${pinTarget.name}. Active mobile sessions were revoked.`);
+      const msg = `PIN reset for ${pinTarget.name}. Active mobile sessions were revoked.`;
+      setMessage(msg);
+      toast.success(msg);
       setPinTarget(null);
       setNewPin('');
     } catch (err) {

@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { toast } from 'sonner';
 import { createDriver } from '../../services/driversApi';
 import { parseApiError, type ApiError } from '../../lib/apiClient';
 import { Banner, PageHeader } from '../../components/ui';
@@ -28,7 +29,9 @@ export default function AddDriver() {
     setError(null);
     try {
       const created = await createDriver(form);
-      setMessage(`Driver ${created.name} (${created.employeeCode}) registered successfully.`);
+      const msg = `Driver ${created.name} (${created.employeeCode}) registered successfully.`;
+      setMessage(msg);
+      toast.success(msg);
       setForm({
         employeeCode: '',
         initialPin: '',

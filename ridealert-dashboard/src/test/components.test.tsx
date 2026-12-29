@@ -86,7 +86,7 @@ describe('Dashboard components', () => {
     expect(screen.getByText('Critical')).toBeInTheDocument();
     expect(screen.getByText('Warning')).toBeInTheDocument();
     expect(screen.getByText('Live')).toBeInTheDocument();
-    expect(screen.getByText('Connection lost')).toBeInTheDocument();
+    expect(screen.getByText('Offline')).toBeInTheDocument();
   });
 
   it('SettingsPage shows account details and restricts retention for non-admins', () => {
