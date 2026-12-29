@@ -82,15 +82,12 @@
   --space-5: 20px;
   --space-6: 24px;
   --space-8: 32px;
-  --space-10: 40px;
   --space-12: 48px;
-  --space-16: 64px;
 
   /* Corner Radii */
   --radius-control: 8px;
   --radius-input: 10px;
   --radius-card: 14px;
-  --radius-panel: 16px;
   --radius-dialog: 18px;
   --radius-pill: 999px;
 
@@ -110,23 +107,11 @@
   --z-overlay: 50;
   --z-drawer: 60;
   --z-modal: 70;
-  --z-toast: 80;
 
   /* Motion */
   --motion-fast: 140ms;
   --motion-standard: 200ms;
-  --motion-emphasized: 260ms;
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
-
-  /* Backward-compatible aliases (removed as views migrate) */
-  --bg-card: var(--bg-surface);
-  --text-main: var(--text-primary);
-  --border-color: var(--border-default);
-  --accent-coral: var(--color-semantic-critical);
-  --accent-cyan: var(--color-brand-primary);
-  --warning-yellow: var(--color-brand-accent);
-  --critical-red: var(--color-semantic-critical);
-  --success-green: var(--status-healthy-solid);
 }
 
 :root[data-theme='dark'] {

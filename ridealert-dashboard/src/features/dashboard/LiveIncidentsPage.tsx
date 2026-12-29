@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { RefreshCw, Search } from 'lucide-react';
 import { getFleetIncidents } from '../../services/fleetApi';
-import { useRealtime } from '../../contexts/RealtimeContext';
-import { dayRangeToUtcIso, getBrowserZoneId, getLocalDateString } from '../../lib/dateUtils';
+import { useRealtime } from '../../contexts/realtimeContextStore';
+import { dayRangeToUtcIso, getBrowserZoneId, getLocalDateString, isValidDateString } from '../../lib/dateUtils';
 import { parseApiError } from '../../lib/apiClient';
 import { EmptyState } from '../../components/EmptyState';
 import { NavigateButton } from '../../components/NavigateButton';
@@ -18,13 +18,17 @@ export default function LiveIncidentsPage() {
   const [severityFilter, setSeverityFilter] = useState<'' | FatigueLevel>('');
   const [query, setQuery] = useState('');
   const [incidents, setIncidents] = useState<Incident[]>([]);
+  const [totalElements, setTotalElements] = useState(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const requestSeqRef = useRef(0);
   const { subscribe } = useRealtime();
 
   const fetchIncidents = useCallback(async () => {
+    if (!isValidDateString(selectedDate)) return;
+    const seq = ++requestSeqRef.current;
     try {
       setError(null);
       const { from, to } = dayRangeToUtcIso(selectedDate);
@@ -35,12 +39,17 @@ export default function LiveIncidentsPage() {
         page: 0,
         size: 100,
       });
+      if (seq !== requestSeqRef.current) return;
       setIncidents(page.content);
+      setTotalElements(page.totalElements);
       setLastUpdated(new Date());
     } catch (err) {
+      if (seq !== requestSeqRef.current) return;
       setError(parseApiError(err).message);
     } finally {
-      setLoading(false);
+      if (seq === requestSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [selectedDate, severityFilter]);
 
@@ -52,7 +61,11 @@ export default function LiveIncidentsPage() {
   }, [fetchIncidents]);
 
   useEffect(() => {
-    return subscribe('events', () => void fetchIncidents());
+    let debounceTimer: number | null = null;
+    return subscribe('events', () => {
+      if (debounceTimer !== null) window.clearTimeout(debounceTimer);
+      debounceTimer = window.setTimeout(() => void fetchIncidents(), 350);
+    });
   }, [subscribe, fetchIncidents]);
 
   const filtered = useMemo(() => {
@@ -96,8 +109,10 @@ export default function LiveIncidentsPage() {
               value={selectedDate}
               max={today}
               onChange={(e) => {
-                setLoading(true);
-                setSelectedDate(e.target.value);
+                if (isValidDateString(e.target.value)) {
+                  setLoading(true);
+                  setSelectedDate(e.target.value);
+                }
               }}
               className="ra-input"
               style={{ width: 'auto', minHeight: '34px' }}
@@ -111,6 +126,11 @@ export default function LiveIncidentsPage() {
       />
 
       {error && <Banner tone="critical">{error}</Banner>}
+      {totalElements > incidents.length && (
+        <Banner tone="amber">
+          Showing the latest {incidents.length} of {totalElements} events for {selectedDate}. Use Safety Events for full pagination.
+        </Banner>
+      )}
 
       <div className="ra-live-layout">
         <div className="ra-card-flush" style={{ display: 'flex', flexDirection: 'column', minHeight: '320px' }}>

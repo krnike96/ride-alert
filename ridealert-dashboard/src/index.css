@@ -918,10 +918,12 @@ a.ra-kpi-card:hover {
     height: auto;
     width: var(--sidebar-width);
     transform: translateX(-100%);
+    visibility: hidden;
   }
 
   .app-sidebar.open {
     transform: translateX(0);
+    visibility: visible;
   }
 
   .sidebar-overlay {
@@ -940,8 +942,7 @@ a.ra-kpi-card:hover {
     padding: 0 var(--space-4);
   }
 
-  .app-content,
-  .app-content.full-width {
+  .app-content {
     padding: var(--space-4);
   }
 }

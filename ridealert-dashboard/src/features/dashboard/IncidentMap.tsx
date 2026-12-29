@@ -1,8 +1,9 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { MapContainer, Marker, Popup, TileLayer, useMap } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
 import { NavigateButton } from '../../components/NavigateButton';
+import { isValidCoordinatePair } from '../../lib/dateUtils';
 import type { FatigueLevel, Incident } from '../../lib/types';
 
 function createBrandMarkerIcon(level: FatigueLevel, selected: boolean): L.DivIcon {
@@ -30,6 +31,7 @@ function MapViewportSync({
   selectedEventId?: string | null;
 }) {
   const map = useMap();
+  const lastSignatureRef = useRef<string>('');
 
   useEffect(() => {
     if (selectedEventId) {
@@ -39,6 +41,11 @@ function MapViewportSync({
         return;
       }
     }
+    const signature = events.map((e) => e.id).sort().join('|');
+    if (!signature || signature === lastSignatureRef.current) {
+      return;
+    }
+    lastSignatureRef.current = signature;
     if (events.length === 1) {
       map.setView([events[0].latitude, events[0].longitude], 13);
     } else if (events.length > 1) {
@@ -65,7 +72,7 @@ export default function IncidentMap({
     () =>
       events.filter(
         (e): e is Incident & { latitude: number; longitude: number } =>
-          e.latitude !== null && e.longitude !== null
+          isValidCoordinatePair(e.latitude, e.longitude)
       ),
     [events]
   );

@@ -28,6 +28,7 @@ export default function DriversList() {
   const [archiving, setArchiving] = useState(false);
   const [pinTarget, setPinTarget] = useState<Driver | null>(null);
   const [newPin, setNewPin] = useState('');
+  const [pinError, setPinError] = useState<string | null>(null);
   const [resettingPin, setResettingPin] = useState(false);
 
   const fetchDrivers = useCallback(async () => {
@@ -81,16 +82,22 @@ export default function DriversList() {
 
   const submitPinReset = async (e: FormEvent) => {
     e.preventDefault();
-    if (!pinTarget || newPin.trim().length < 4) return;
+    if (!pinTarget) return;
+    const trimmed = newPin.trim();
+    if (trimmed.length < 4) {
+      setPinError('PIN must be at least 4 non-space characters.');
+      return;
+    }
     setResettingPin(true);
+    setPinError(null);
     setError(null);
     try {
-      await resetDriverPin(pinTarget.id, newPin.trim());
+      await resetDriverPin(pinTarget.id, trimmed);
       setMessage(`PIN reset for ${pinTarget.name}. Active mobile sessions were revoked.`);
       setPinTarget(null);
       setNewPin('');
     } catch (err) {
-      setError(parseApiError(err).message);
+      setPinError(parseApiError(err).message);
     } finally {
       setResettingPin(false);
     }
@@ -183,6 +190,7 @@ export default function DriversList() {
                             onClick={() => {
                               setPinTarget(driver);
                               setNewPin('');
+                              setPinError(null);
                             }}
                           >
                             <KeyRound size={13} aria-hidden="true" />
@@ -235,9 +243,13 @@ export default function DriversList() {
       <Modal
         open={pinTarget !== null}
         title={`Reset PIN${pinTarget ? ` - ${pinTarget.name}` : ''}`}
-        onClose={() => setPinTarget(null)}
+        onClose={() => {
+          setPinTarget(null);
+          setPinError(null);
+        }}
       >
         <form onSubmit={(e) => void submitPinReset(e)} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          {pinError && <Banner tone="critical">{pinError}</Banner>}
           <p style={{ margin: 0, fontSize: '13px', color: 'var(--text-secondary)' }}>
             Setting a new PIN immediately revokes existing mobile sessions for this driver.
           </p>
@@ -246,16 +258,29 @@ export default function DriversList() {
             <input
               id="reset-pin-input"
               type="password"
+              autoComplete="new-password"
               minLength={4}
               maxLength={32}
               required
               className="ra-input"
               value={newPin}
-              onChange={(e) => setNewPin(e.target.value)}
+              onChange={(e) => {
+                setNewPin(e.target.value);
+                setPinError(null);
+              }}
             />
           </div>
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
-            <button type="button" className="ra-btn" onClick={() => setPinTarget(null)}>Cancel</button>
+            <button
+              type="button"
+              className="ra-btn"
+              onClick={() => {
+                setPinTarget(null);
+                setPinError(null);
+              }}
+            >
+              Cancel
+            </button>
             <button type="submit" className="ra-btn ra-btn-primary" disabled={resettingPin}>
               {resettingPin ? 'Updating...' : 'Update PIN'}
             </button>

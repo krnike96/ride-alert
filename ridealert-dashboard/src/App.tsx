@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import {
   Activity,
@@ -18,23 +18,26 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import DashboardOverview from './features/dashboard/DashboardOverview';
-import LiveIncidentsPage from './features/dashboard/LiveIncidentsPage';
-import DriverOverview from './features/dashboard/DriverOverview';
-import DriversList from './features/dashboard/DriversList';
-import AddDriver from './features/dashboard/AddDriver';
-import EventsList from './features/dashboard/EventsList';
-import VehiclesPage from './features/dashboard/VehiclesPage';
-import AnalyticsPage from './features/dashboard/AnalyticsPage';
-import SettingsPage from './features/settings/SettingsPage';
-import AlertsQueue from './features/alerts/AlertsQueue';
-import Login from './features/auth/Login';
-import Signup from './features/auth/Signup';
-import { AuthProvider, useAuth } from './contexts/AuthContext';
-import { RealtimeProvider, useRealtime } from './contexts/RealtimeContext';
+import { AuthProvider } from './contexts/AuthContext';
+import { useAuth } from './contexts/authContextStore';
+import { RealtimeProvider } from './contexts/RealtimeContext';
+import { useRealtime } from './contexts/realtimeContextStore';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { LiveIndicator } from './components/ui';
+import { LiveIndicator, Skeleton } from './components/ui';
 import './index.css';
+
+const DashboardOverview = lazy(() => import('./features/dashboard/DashboardOverview'));
+const LiveIncidentsPage = lazy(() => import('./features/dashboard/LiveIncidentsPage'));
+const DriverOverview = lazy(() => import('./features/dashboard/DriverOverview'));
+const DriversList = lazy(() => import('./features/dashboard/DriversList'));
+const AddDriver = lazy(() => import('./features/dashboard/AddDriver'));
+const EventsList = lazy(() => import('./features/dashboard/EventsList'));
+const VehiclesPage = lazy(() => import('./features/dashboard/VehiclesPage'));
+const AnalyticsPage = lazy(() => import('./features/dashboard/AnalyticsPage'));
+const SettingsPage = lazy(() => import('./features/settings/SettingsPage'));
+const AlertsQueue = lazy(() => import('./features/alerts/AlertsQueue'));
+const Login = lazy(() => import('./features/auth/Login'));
+const Signup = lazy(() => import('./features/auth/Signup'));
 
 type ThemeMode = 'light' | 'dark';
 
@@ -50,6 +53,24 @@ const NAV_ITEMS = [
   { to: '/settings', label: 'Settings', icon: Settings },
 ];
 
+function RouteFallback() {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+      <Skeleton height={36} width="260px" />
+      <Skeleton height={120} />
+      <Skeleton height={240} />
+    </div>
+  );
+}
+
+function readStoredTheme(): ThemeMode {
+  try {
+    return localStorage.getItem('dashboardTheme') === 'dark' ? 'dark' : 'light';
+  } catch {
+    return 'light';
+  }
+}
+
 function AppShell({
   children,
   theme,
@@ -64,6 +85,15 @@ function AppShell({
   const { status } = useRealtime();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMobileOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileOpen]);
 
   const activeNav = NAV_ITEMS.find((item) =>
     item.to === '/' ? location.pathname === '/' : location.pathname.startsWith(item.to)
@@ -148,6 +178,7 @@ function AppShell({
               className="ra-btn ra-btn-ghost ra-btn-icon mobile-menu-btn"
               onClick={() => setMobileOpen(true)}
               aria-label="Open navigation menu"
+              aria-expanded={mobileOpen}
             >
               <Menu size={20} />
             </button>
@@ -170,6 +201,7 @@ function AppShell({
             {session?.handle && (
               <span
                 className="mono"
+                title={session.handle}
                 style={{
                   fontSize: '12px',
                   color: 'var(--text-secondary)',
@@ -177,6 +209,10 @@ function AppShell({
                   borderRadius: 'var(--radius-control)',
                   background: 'var(--bg-surface-subtle)',
                   border: '1px solid var(--border-default)',
+                  maxWidth: '180px',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
                 }}
               >
                 {session.handle}
@@ -186,7 +222,9 @@ function AppShell({
         </header>
 
         <main className="app-content">
-          <ErrorBoundary>{children}</ErrorBoundary>
+          <ErrorBoundary key={location.pathname}>
+            <Suspense fallback={<RouteFallback />}>{children}</Suspense>
+          </ErrorBoundary>
         </main>
       </div>
     </div>
@@ -234,32 +272,40 @@ function AppRoutes({ theme, onToggleTheme }: { theme: ThemeMode; onToggleTheme: 
   }
 
   return (
-    <Routes>
-      <Route path="/login" element={session ? <Navigate to="/" replace /> : <Login />} />
-      <Route path="/signup" element={session ? <Navigate to="/" replace /> : <Signup />} />
-      <Route path="/" element={<ProtectedRoute theme={theme} onToggleTheme={onToggleTheme}><DashboardOverview /></ProtectedRoute>} />
-      <Route path="/live" element={<ProtectedRoute theme={theme} onToggleTheme={onToggleTheme}><LiveIncidentsPage /></ProtectedRoute>} />
-      <Route path="/alerts" element={<ProtectedRoute theme={theme} onToggleTheme={onToggleTheme}><AlertsQueue /></ProtectedRoute>} />
-      <Route path="/drivers" element={<ProtectedRoute theme={theme} onToggleTheme={onToggleTheme}><DriversList /></ProtectedRoute>} />
-      <Route path="/drivers/:driverId" element={<ProtectedRoute theme={theme} onToggleTheme={onToggleTheme}><DriverOverview /></ProtectedRoute>} />
-      <Route path="/events" element={<ProtectedRoute theme={theme} onToggleTheme={onToggleTheme}><EventsList /></ProtectedRoute>} />
-      <Route path="/analytics" element={<ProtectedRoute theme={theme} onToggleTheme={onToggleTheme}><AnalyticsPage /></ProtectedRoute>} />
-      <Route path="/vehicles" element={<ProtectedRoute theme={theme} onToggleTheme={onToggleTheme}><VehiclesPage /></ProtectedRoute>} />
-      <Route path="/add-driver" element={<ProtectedRoute theme={theme} onToggleTheme={onToggleTheme}><AddDriver /></ProtectedRoute>} />
-      <Route path="/settings" element={<ProtectedRoute theme={theme} onToggleTheme={onToggleTheme}><SettingsPage theme={theme} onToggleTheme={onToggleTheme} /></ProtectedRoute>} />
-    </Routes>
+    <Suspense
+      fallback={
+        <div style={{ padding: '32px', color: 'var(--text-secondary)' }}>Loading...</div>
+      }
+    >
+      <Routes>
+        <Route path="/login" element={session ? <Navigate to="/" replace /> : <Login />} />
+        <Route path="/signup" element={session ? <Navigate to="/" replace /> : <Signup />} />
+        <Route path="/" element={<ProtectedRoute theme={theme} onToggleTheme={onToggleTheme}><DashboardOverview /></ProtectedRoute>} />
+        <Route path="/live" element={<ProtectedRoute theme={theme} onToggleTheme={onToggleTheme}><LiveIncidentsPage /></ProtectedRoute>} />
+        <Route path="/alerts" element={<ProtectedRoute theme={theme} onToggleTheme={onToggleTheme}><AlertsQueue /></ProtectedRoute>} />
+        <Route path="/drivers" element={<ProtectedRoute theme={theme} onToggleTheme={onToggleTheme}><DriversList /></ProtectedRoute>} />
+        <Route path="/drivers/:driverId" element={<ProtectedRoute theme={theme} onToggleTheme={onToggleTheme}><DriverOverview /></ProtectedRoute>} />
+        <Route path="/events" element={<ProtectedRoute theme={theme} onToggleTheme={onToggleTheme}><EventsList /></ProtectedRoute>} />
+        <Route path="/analytics" element={<ProtectedRoute theme={theme} onToggleTheme={onToggleTheme}><AnalyticsPage /></ProtectedRoute>} />
+        <Route path="/vehicles" element={<ProtectedRoute theme={theme} onToggleTheme={onToggleTheme}><VehiclesPage /></ProtectedRoute>} />
+        <Route path="/add-driver" element={<ProtectedRoute theme={theme} onToggleTheme={onToggleTheme}><AddDriver /></ProtectedRoute>} />
+        <Route path="/settings" element={<ProtectedRoute theme={theme} onToggleTheme={onToggleTheme}><SettingsPage theme={theme} onToggleTheme={onToggleTheme} /></ProtectedRoute>} />
+        <Route path="*" element={<Navigate to={session ? '/' : '/login'} replace />} />
+      </Routes>
+    </Suspense>
   );
 }
 
 export default function App() {
-  const [theme, setTheme] = useState<ThemeMode>(() => {
-    const stored = localStorage.getItem('dashboardTheme');
-    return stored === 'dark' ? 'dark' : 'light';
-  });
+  const [theme, setTheme] = useState<ThemeMode>(readStoredTheme);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
-    localStorage.setItem('dashboardTheme', theme);
+    try {
+      localStorage.setItem('dashboardTheme', theme);
+    } catch {
+      // Ignore storage access errors in restricted browsing contexts.
+    }
   }, [theme]);
 
   const toggleTheme = () => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));

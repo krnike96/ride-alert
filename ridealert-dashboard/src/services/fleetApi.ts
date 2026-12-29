@@ -6,7 +6,6 @@ import type {
   FleetSummary,
   Incident,
   PageResponse,
-  TrendPoint,
 } from '../lib/types';
 
 export async function getFleetSummary(date?: string): Promise<FleetSummary> {
@@ -32,13 +31,6 @@ export async function getFleetIncidents(params: {
 export async function getDriverOverview(driverId: string, date?: string): Promise<DriverOverview> {
   const { data } = await apiClient.get<DriverOverview>(`/fleet/drivers/${driverId}/overview`, {
     params: { date, zoneId: getBrowserZoneId() },
-  });
-  return data;
-}
-
-export async function getDriverTrend(driverId: string, from: string, to: string): Promise<TrendPoint[]> {
-  const { data } = await apiClient.get<TrendPoint[]>(`/fleet/drivers/${driverId}/fatigue-trend`, {
-    params: { from, to },
   });
   return data;
 }

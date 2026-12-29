@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Eye, RefreshCw } from 'lucide-react';
 import { getFleetIncidents } from '../../services/fleetApi';
-import { dayRangeToUtcIso, getBrowserZoneId, getLocalDateString } from '../../lib/dateUtils';
+import { useRealtime } from '../../contexts/realtimeContextStore';
+import { dayRangeToUtcIso, getBrowserZoneId, getLocalDateString, isValidDateString } from '../../lib/dateUtils';
 import { parseApiError } from '../../lib/apiClient';
 import { EmptyState } from '../../components/EmptyState';
 import { NavigateButton } from '../../components/NavigateButton';
@@ -31,8 +32,12 @@ export default function EventsList() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const requestSeqRef = useRef(0);
+  const { subscribe } = useRealtime();
 
   const fetchEvents = useCallback(async () => {
+    if (!isValidDateString(selectedDate)) return;
+    const seq = ++requestSeqRef.current;
     setError(null);
     try {
       const { from, to } = dayRangeToUtcIso(selectedDate);
@@ -43,14 +48,18 @@ export default function EventsList() {
         page,
         size: 20,
       });
+      if (seq !== requestSeqRef.current) return;
       setEvents(data.content);
       setTotalPages(data.totalPages);
       setTotalElements(data.totalElements);
       setLastUpdated(new Date());
     } catch (err) {
+      if (seq !== requestSeqRef.current) return;
       setError(parseApiError(err).message);
     } finally {
-      setLoading(false);
+      if (seq === requestSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [selectedDate, severity, page]);
 
@@ -60,6 +69,14 @@ export default function EventsList() {
     }, 0);
     return () => window.clearTimeout(timer);
   }, [fetchEvents]);
+
+  useEffect(() => {
+    let debounceTimer: number | null = null;
+    return subscribe('events', () => {
+      if (debounceTimer !== null) window.clearTimeout(debounceTimer);
+      debounceTimer = window.setTimeout(() => void fetchEvents(), 400);
+    });
+  }, [subscribe, fetchEvents]);
 
   return (
     <>
@@ -93,9 +110,11 @@ export default function EventsList() {
               value={selectedDate}
               max={today}
               onChange={(e) => {
-                setLoading(true);
-                setPage(0);
-                setSelectedDate(e.target.value);
+                if (isValidDateString(e.target.value)) {
+                  setLoading(true);
+                  setPage(0);
+                  setSelectedDate(e.target.value);
+                }
               }}
               className="ra-input"
               style={{ width: 'auto', minHeight: '34px' }}

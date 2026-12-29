@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import {
   AlertOctagon,
   AlertTriangle,
@@ -174,6 +174,33 @@ export function Skeleton({ height = 20, width = '100%' }: { height?: number; wid
   return <div className="ra-skeleton" style={{ height, width }} aria-hidden="true" />;
 }
 
+function useDialogBehavior(open: boolean, onClose: () => void) {
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    if (!open) return;
+    const prevActive = document.activeElement as HTMLElement | null;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onCloseRef.current();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      document.body.style.overflow = prevOverflow;
+      prevActive?.focus?.();
+    };
+  }, [open]);
+}
+
 export function Modal({
   open,
   title,
@@ -185,6 +212,7 @@ export function Modal({
   onClose: () => void;
   children: ReactNode;
 }) {
+  useDialogBehavior(open, onClose);
   if (!open) return null;
   return (
     <div
@@ -220,6 +248,7 @@ export function Drawer({
   onClose: () => void;
   children: ReactNode;
 }) {
+  useDialogBehavior(open, onClose);
   if (!open) return null;
   return (
     <div
