@@ -3,6 +3,7 @@ services:
     name: ridealert-backend
     runtime: docker
     plan: free
+    region: singapore
     rootDir: ridealert-backend
     dockerfilePath: ./Dockerfile
     healthCheckPath: /actuator/health
