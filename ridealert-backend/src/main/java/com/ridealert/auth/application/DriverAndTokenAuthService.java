@@ -41,6 +41,7 @@ public class DriverAndTokenAuthService {
     private final AuditService auditService;
     private final AppProperties.JwtProperties jwtProperties;
     private final Clock clock;
+    private final String dummyHash;
 
     public DriverAndTokenAuthService(
             DriverRepository driverRepository,
@@ -62,6 +63,7 @@ public class DriverAndTokenAuthService {
         this.auditService = auditService;
         this.jwtProperties = appProperties.jwt();
         this.clock = clock;
+        this.dummyHash = passwordEncoder.encode("timing-mitigation-driver-pin");
     }
 
     @Transactional(noRollbackFor = DomainException.class)
@@ -69,13 +71,17 @@ public class DriverAndTokenAuthService {
         String code = request.employeeCode().trim();
         Instant now = clock.instant();
         Driver driver = resolveDriver(request.companyId(), code);
+        if (driver == null) {
+            passwordEncoder.matches(request.pin(), dummyHash);
+            throw DomainException.unauthorized("Invalid credentials.");
+        }
 
         if (!driver.isLoginAllowed() || driver.isLocked(now)) {
             auditService.record(
                     driver.getCompanyId(), AuditLog.ActorType.DRIVER, driver.getId(),
                     "DRIVER_LOGIN_BLOCKED", "DRIVER", driver.getId().toString(), Map.of(), ipAddress
             );
-            throw DomainException.unauthorized("Invalid credentials or account temporarily locked.");
+            throw DomainException.unauthorized("Invalid credentials.");
         }
 
         if (!passwordEncoder.matches(request.pin(), driver.getPinHash())) {
@@ -111,9 +117,12 @@ public class DriverAndTokenAuthService {
 
     @Transactional(noRollbackFor = DomainException.class)
     public RefreshOutcome refresh(String rawRefreshToken, boolean fromCookie) {
-        // Determine TTL conservatively; drivers rotate with mobile TTL, users with web TTL
-        var rotated = refreshTokenService.rotate(rawRefreshToken,
-                fromCookie ? jwtProperties.webRefreshTokenTtl() : jwtProperties.mobileRefreshTokenTtl());
+        var rotated = refreshTokenService.rotate(
+                rawRefreshToken,
+                jwtProperties.webRefreshTokenTtl(),
+                jwtProperties.mobileRefreshTokenTtl(),
+                fromCookie
+        );
 
         AuthenticatedPrincipal principal = loadPrincipal(rotated.subjectType(), rotated.subjectId(), rotated.companyId());
         Duration accessTtl = rotated.subjectType() == RefreshToken.SubjectType.DRIVER
@@ -126,7 +135,7 @@ public class DriverAndTokenAuthService {
                 fromCookie ? null : rotated.nextToken().value(),
                 accessToken.expiresInSeconds()
         );
-        Duration cookieTtl = fromCookie ? jwtProperties.webRefreshTokenTtl() : Duration.ZERO;
+        Duration cookieTtl = fromCookie ? rotated.ttl() : Duration.ZERO;
         return new RefreshOutcome(body, fromCookie ? rotated.nextToken().value() : null, cookieTtl);
     }
 
@@ -138,11 +147,11 @@ public class DriverAndTokenAuthService {
     private Driver resolveDriver(UUID companyId, String employeeCode) {
         if (companyId != null) {
             return driverRepository.findByCompanyIdAndEmployeeCodeIgnoreCaseAndDeletedAtIsNull(companyId, employeeCode)
-                    .orElseThrow(() -> DomainException.unauthorized("Invalid credentials."));
+                    .orElse(null);
         }
         List<Driver> matches = driverRepository.findAllByEmployeeCodeIgnoreCaseAndDeletedAtIsNull(employeeCode);
         if (matches.size() != 1) {
-            throw DomainException.unauthorized("Invalid credentials.");
+            return null;
         }
         return matches.getFirst();
     }

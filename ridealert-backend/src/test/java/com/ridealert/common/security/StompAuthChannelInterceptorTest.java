@@ -36,6 +36,8 @@ class StompAuthChannelInterceptorTest {
                 ),
                 new AppProperties.CorsProperties(List.of("http://localhost:5173")),
                 new AppProperties.RetentionProperties(90),
+                new AppProperties.CookieProperties(false, "Lax"),
+                new AppProperties.RateLimitProperties(30),
                 false
         );
         JwtCryptoConfig config = new JwtCryptoConfig();
@@ -81,6 +83,26 @@ class StompAuthChannelInterceptorTest {
         forbidden.setDestination("/topic/companies/" + companyB + "/events");
         assertThatThrownBy(() -> interceptor.preSend(
                 MessageBuilder.createMessage(new byte[0], forbidden.getMessageHeaders()), null))
+                .isInstanceOf(AccessDeniedException.class);
+        StompHeaderAccessor badTopic = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
+        badTopic.setUser(auth);
+        badTopic.setDestination("/topic/companies/" + companyA + "/admin");
+        assertThatThrownBy(() -> interceptor.preSend(
+                MessageBuilder.createMessage(new byte[0], badTopic.getMessageHeaders()), null))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void rejectsClientSendFrames() {
+        UUID companyA = UUID.randomUUID();
+        var principal = new AuthenticatedPrincipal(UUID.randomUUID(), companyA, Role.ADMIN, "admin@a.example");
+        var auth = new StompAuthChannelInterceptor.StompPrincipalAuthentication(principal);
+
+        StompHeaderAccessor send = StompHeaderAccessor.create(StompCommand.SEND);
+        send.setUser(auth);
+        send.setDestination("/topic/companies/" + companyA + "/alerts");
+        assertThatThrownBy(() -> interceptor.preSend(
+                MessageBuilder.createMessage(new byte[0], send.getMessageHeaders()), null))
                 .isInstanceOf(AccessDeniedException.class);
     }
 }

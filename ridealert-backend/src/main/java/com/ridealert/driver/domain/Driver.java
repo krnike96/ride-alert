@@ -106,6 +106,10 @@ public class Driver {
     }
 
     public void recordFailedLogin(Instant now, int maxAttempts, Duration lockDuration) {
+        if (this.lockedUntil != null && !this.lockedUntil.isAfter(now)) {
+            this.failedLoginAttempts = 0;
+            this.lockedUntil = null;
+        }
         this.failedLoginAttempts++;
         if (this.failedLoginAttempts >= maxAttempts) {
             this.lockedUntil = now.plus(lockDuration);

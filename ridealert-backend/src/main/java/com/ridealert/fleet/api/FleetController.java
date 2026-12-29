@@ -55,7 +55,8 @@ public class FleetController {
             @RequestParam(defaultValue = "20") int size
     ) {
         int safeSize = Math.min(Math.max(size, 1), 100);
-        Pageable pageable = PageRequest.of(Math.max(page, 0), safeSize);
+        int safePage = Math.min(Math.max(page, 0), 10_000);
+        Pageable pageable = PageRequest.of(safePage, safeSize);
         return analyticsService.listIncidents(principal.companyId(), from, to, severity, pageable);
     }
 

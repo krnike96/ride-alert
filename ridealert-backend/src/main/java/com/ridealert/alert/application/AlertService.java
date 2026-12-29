@@ -20,7 +20,10 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 public class AlertService {
@@ -51,10 +54,14 @@ public class AlertService {
                 ? alertRepository.findAllByCompanyIdAndAcknowledged(companyId, acknowledged, pageable)
                 : alertRepository.findAllByCompanyId(companyId, pageable);
 
-        return PageResponse.from(page.map(alert -> {
-            Driver driver = driverRepository.findById(alert.getDriverId()).orElse(null);
-            return toView(alert, driver);
-        }));
+        Set<UUID> driverIds = page.getContent().stream().map(Alert::getDriverId).collect(Collectors.toSet());
+        Map<UUID, Driver> driversById = driverIds.isEmpty()
+                ? Map.of()
+                : driverRepository.findAllById(driverIds).stream()
+                        .filter(d -> d.getCompanyId().equals(companyId))
+                        .collect(Collectors.toMap(Driver::getId, Function.identity()));
+
+        return PageResponse.from(page.map(alert -> toView(alert, driversById.get(alert.getDriverId()))));
     }
 
     @Transactional
@@ -63,19 +70,24 @@ public class AlertService {
                 .orElseThrow(() -> DomainException.notFound("Alert not found."));
 
         Instant now = clock.instant();
-        alert.acknowledge(actor.subjectId(), note, now);
+        boolean updated = alert.acknowledge(actor.subjectId(), note, now);
 
-        Driver driver = driverRepository.findById(alert.getDriverId()).orElse(null);
+        Driver driver = driverRepository.findByCompanyIdAndIdAndDeletedAtIsNull(actor.companyId(), alert.getDriverId())
+                .orElseGet(() -> driverRepository.findById(alert.getDriverId())
+                        .filter(d -> d.getCompanyId().equals(actor.companyId()))
+                        .orElse(null));
         String driverName = driver != null ? driver.getName() : "Unknown";
 
-        auditService.record(
-                actor.companyId(), AuditLog.ActorType.USER, actor.subjectId(),
-                "ALERT_ACKNOWLEDGED", "ALERT", alert.getId().toString(), Map.of(), ipAddress
-        );
-        eventPublisher.publishEvent(new AlertChangedEvent(
-                actor.companyId(), alert.getId(), alert.getDriverId(), driverName,
-                alert.getSeverity(), true, actor.usernameOrCode(), now
-        ));
+        if (updated) {
+            auditService.record(
+                    actor.companyId(), AuditLog.ActorType.USER, actor.subjectId(),
+                    "ALERT_ACKNOWLEDGED", "ALERT", alert.getId().toString(), Map.of(), ipAddress
+            );
+            eventPublisher.publishEvent(new AlertChangedEvent(
+                    actor.companyId(), alert.getId(), alert.getDriverId(), driverName,
+                    alert.getSeverity(), true, actor.usernameOrCode(), now
+            ));
+        }
         return toView(alert, driver);
     }
 

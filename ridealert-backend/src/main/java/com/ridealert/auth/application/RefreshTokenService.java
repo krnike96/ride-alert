@@ -62,13 +62,13 @@ public class RefreshTokenService {
     }
 
     @Transactional(noRollbackFor = DomainException.class)
-    public RotatedRefreshToken rotate(String rawToken, Duration ttl) {
+    public RotatedRefreshToken rotate(String rawToken, Duration userTtl, Duration driverTtl, boolean fromCookie) {
         if (rawToken == null || rawToken.isBlank()) {
             throw DomainException.unauthorized("Refresh token is missing.");
         }
 
         Instant now = clock.instant();
-        RefreshToken existing = refreshTokenRepository.findByTokenHash(sha256Hex(rawToken))
+        RefreshToken existing = refreshTokenRepository.findByTokenHashForUpdate(sha256Hex(rawToken))
                 .orElseThrow(() -> DomainException.unauthorized("Invalid refresh token."));
 
         if (existing.getRevokedAt() != null) {
@@ -82,20 +82,32 @@ public class RefreshTokenService {
             throw DomainException.unauthorized("Refresh token has expired.");
         }
 
+        if (existing.getSubjectType() == RefreshToken.SubjectType.USER && !fromCookie) {
+            throw DomainException.unauthorized("Web refresh tokens must be sent via HttpOnly cookie.");
+        }
+        if (existing.getSubjectType() == RefreshToken.SubjectType.DRIVER && fromCookie) {
+            throw DomainException.unauthorized("Driver refresh tokens are not accepted via cookie.");
+        }
+
+        Duration effectiveTtl = existing.getSubjectType() == RefreshToken.SubjectType.DRIVER
+                ? driverTtl
+                : userTtl;
+
         existing.revoke(now);
         IssuedRefreshToken next = issue(
                 existing.getCompanyId(),
                 existing.getSubjectType(),
                 existing.getSubjectId(),
                 existing.getDeviceId(),
-                ttl
+                effectiveTtl
         );
         return new RotatedRefreshToken(
                 existing.getCompanyId(),
                 existing.getSubjectType(),
                 existing.getSubjectId(),
                 existing.getDeviceId(),
-                next
+                next,
+                effectiveTtl
         );
     }
 
@@ -137,7 +149,8 @@ public class RefreshTokenService {
             RefreshToken.SubjectType subjectType,
             UUID subjectId,
             UUID deviceId,
-            IssuedRefreshToken nextToken
+            IssuedRefreshToken nextToken,
+            Duration ttl
     ) {
     }
 }

@@ -59,14 +59,29 @@ class RefreshTokenServiceTest {
         RefreshToken existing = new RefreshToken(
                 UUID.randomUUID(), companyId, RefreshToken.SubjectType.USER, userId,
                 RefreshTokenService.sha256Hex(raw), null, NOW.plus(Duration.ofDays(1)), NOW.minus(Duration.ofDays(1)));
-        when(repository.findByTokenHash(RefreshTokenService.sha256Hex(raw))).thenReturn(Optional.of(existing));
+        when(repository.findByTokenHashForUpdate(RefreshTokenService.sha256Hex(raw))).thenReturn(Optional.of(existing));
 
-        var rotated = service.rotate(raw, Duration.ofDays(7));
+        var rotated = service.rotate(raw, Duration.ofDays(7), Duration.ofDays(30), true);
 
         assertThat(existing.getRevokedAt()).isEqualTo(NOW);
         assertThat(rotated.subjectId()).isEqualTo(userId);
+        assertThat(rotated.ttl()).isEqualTo(Duration.ofDays(7));
         assertThat(rotated.nextToken().value()).isNotEqualTo(raw);
         verify(repository).save(any(RefreshToken.class));
+    }
+
+    @Test
+    void rejectsUserTokenOutsideCookieChannel() {
+        UUID companyId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        String raw = "web-raw-token";
+        RefreshToken existing = new RefreshToken(
+                UUID.randomUUID(), companyId, RefreshToken.SubjectType.USER, userId,
+                RefreshTokenService.sha256Hex(raw), null, NOW.plus(Duration.ofDays(1)), NOW.minus(Duration.ofDays(1)));
+        when(repository.findByTokenHashForUpdate(RefreshTokenService.sha256Hex(raw))).thenReturn(Optional.of(existing));
+
+        assertThatThrownBy(() -> service.rotate(raw, Duration.ofDays(7), Duration.ofDays(30), false))
+                .isInstanceOf(DomainException.class);
     }
 
     @Test
@@ -78,9 +93,9 @@ class RefreshTokenServiceTest {
                 UUID.randomUUID(), companyId, RefreshToken.SubjectType.USER, userId,
                 RefreshTokenService.sha256Hex(raw), null, NOW.plus(Duration.ofDays(1)), NOW.minus(Duration.ofDays(2)));
         reused.revoke(NOW.minus(Duration.ofHours(1)));
-        when(repository.findByTokenHash(RefreshTokenService.sha256Hex(raw))).thenReturn(Optional.of(reused));
+        when(repository.findByTokenHashForUpdate(RefreshTokenService.sha256Hex(raw))).thenReturn(Optional.of(reused));
 
-        assertThatThrownBy(() -> service.rotate(raw, Duration.ofDays(7)))
+        assertThatThrownBy(() -> service.rotate(raw, Duration.ofDays(7), Duration.ofDays(30), true))
                 .isInstanceOf(DomainException.class);
 
         verify(repository).revokeAllForSubject(RefreshToken.SubjectType.USER, userId, NOW);
