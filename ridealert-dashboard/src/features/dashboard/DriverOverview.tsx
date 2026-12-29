@@ -185,6 +185,21 @@ export default function DriverOverview() {
                 <h2 className="ra-card-title">Driver details</h2>
               </div>
               <dl style={{ margin: 0, display: 'grid', gridTemplateColumns: '120px 1fr', gap: '10px 12px', fontSize: '13px' }}>
+                <dt style={{ color: 'var(--text-muted)' }}>Assigned vehicle</dt>
+                <dd style={{ margin: 0 }}>
+                  {overview?.driver.assignedVehicleRegistrationNumber ? (
+                    <Link to="/vehicles" style={{ textDecoration: 'none' }}>
+                      <StatusBadge tone="info">
+                        {overview.driver.assignedVehicleRegistrationNumber}
+                        {overview.driver.assignedVehicleType
+                          ? ` (${formatEnumLabel(overview.driver.assignedVehicleType)})`
+                          : ''}
+                      </StatusBadge>
+                    </Link>
+                  ) : (
+                    <span style={{ color: 'var(--text-muted)' }}>Not assigned</span>
+                  )}
+                </dd>
                 <dt style={{ color: 'var(--text-muted)' }}>Licence</dt>
                 <dd style={{ margin: 0 }}>
                   <StatusBadge tone={overview?.driver.hasLicence ? 'healthy' : 'amber'}>

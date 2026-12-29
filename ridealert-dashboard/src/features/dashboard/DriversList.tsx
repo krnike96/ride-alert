@@ -60,7 +60,8 @@ export default function DriversList() {
       (d) =>
         d.name.toLowerCase().includes(needle) ||
         d.employeeCode.toLowerCase().includes(needle) ||
-        d.defaultVehicleType.toLowerCase().includes(needle)
+        d.defaultVehicleType.toLowerCase().includes(needle) ||
+        (d.assignedVehicleRegistrationNumber ?? '').toLowerCase().includes(needle)
     );
   }, [drivers, query]);
 
@@ -162,6 +163,7 @@ export default function DriversList() {
                   <tr>
                     <th>Driver</th>
                     <th>Employee code</th>
+                    <th>Assigned vehicle</th>
                     <th>Vehicle type</th>
                     <th>Contact</th>
                     <th>Licence</th>
@@ -180,6 +182,13 @@ export default function DriversList() {
                         </Link>
                       </td>
                       <td className="mono">{driver.employeeCode}</td>
+                      <td>
+                        {driver.assignedVehicleRegistrationNumber ? (
+                          <StatusBadge tone="info">{driver.assignedVehicleRegistrationNumber}</StatusBadge>
+                        ) : (
+                          <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>Unassigned</span>
+                        )}
+                      </td>
                       <td><StatusBadge tone="neutral">{driver.defaultVehicleType}</StatusBadge></td>
                       <td className="mono" style={{ fontSize: '12px' }}>{driver.personalContact ?? 'Not set'}</td>
                       <td>

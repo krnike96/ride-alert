@@ -46,6 +46,9 @@ export interface Driver {
   hasLicence: boolean;
   defaultVehicleType: VehicleType;
   active: boolean;
+  assignedVehicleId?: string | null;
+  assignedVehicleRegistrationNumber?: string | null;
+  assignedVehicleType?: VehicleType | null;
 }
 
 export interface CreateDriverRequest {
