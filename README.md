@@ -14,8 +14,8 @@ The original forked Node.js baseline is preserved in git at tag `v0-forked-basel
 | Component | URL / Host | Notes |
 | :--- | :--- | :--- |
 | **Web Dashboard** | https://ride-alert-dashboard.vercel.app | Deployed on Vercel (Hobby, free) |
-| **Backend API** | https://ridealert-backend-o4hq.onrender.com | Deployed on Render (Free Docker; ~30-60s cold start after 15 min idle) |
-| **API Health** | https://ridealert-backend-o4hq.onrender.com/actuator/health | Liveness and readiness probes |
+| **Backend API** | https://ridealert-backend-hbsj.onrender.com | Deployed on Render (Singapore, Free Docker; ~30-60s cold start after 15 min idle) |
+| **API Health** | https://ridealert-backend-hbsj.onrender.com/actuator/health | Liveness and readiness probes |
 | **Database** | Neon PostgreSQL 16 | Permanent free tier with Flyway `V1` to `V4` migrations |
 | **Android APK** | [Latest GitHub Release](https://github.com/krnike96/ride-alert/releases/latest) | Direct install, pre-configured for the live backend |
 
@@ -197,7 +197,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 To build an APK targeting your live backend without USB:
 ```bash
 cd ridealert-android
-./gradlew assembleDebug -PapiBaseUrl=https://ridealert-backend-o4hq.onrender.com/
+./gradlew assembleDebug -PapiBaseUrl=https://ridealert-backend-hbsj.onrender.com/
 ```
 
 ---
