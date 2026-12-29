@@ -37,7 +37,7 @@ vi.mock('../services/fleetApi', () => ({
   }),
 }));
 
-vi.mock('../contexts/AuthContext', () => ({
+vi.mock('../contexts/authContextStore', () => ({
   useAuth: () => ({
     session: {
       userId: 'u-1',

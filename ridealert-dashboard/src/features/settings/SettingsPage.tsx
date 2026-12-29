@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Moon, ShieldCheck, Sun, Trash2 } from 'lucide-react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/authContextStore';
 import { runRetention } from '../../services/fleetApi';
 import { getBrowserZoneId } from '../../lib/dateUtils';
 import { parseApiError } from '../../lib/apiClient';

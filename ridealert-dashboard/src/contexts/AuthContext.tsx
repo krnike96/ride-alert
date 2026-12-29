@@ -1,36 +1,29 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   refreshAccessToken,
+  registerTokenUpdateHandler,
   registerUnauthorizedHandler,
   setAccessToken,
 } from '../lib/apiClient';
-import { loginAdmin, logoutSession, signupAdmin, type AdminLoginPayload, type AdminSignupPayload } from '../services/authApi';
+import {
+  loginAdmin,
+  logoutSession,
+  signupAdmin,
+  type AdminLoginPayload,
+  type AdminSignupPayload,
+} from '../services/authApi';
 import type { Role } from '../lib/types';
-
-export interface SessionInfo {
-  userId: string;
-  companyId: string;
-  role: Role;
-  handle: string;
-}
-
-interface AuthContextValue {
-  session: SessionInfo | null;
-  accessToken: string | null;
-  initializing: boolean;
-  login: (payload: AdminLoginPayload) => Promise<void>;
-  signup: (payload: AdminSignupPayload) => Promise<void>;
-  logout: () => Promise<void>;
-}
-
-const AuthContext = createContext<AuthContextValue | null>(null);
+import { AuthContext, type SessionInfo } from './authContextStore';
 
 function decodeSessionFromJwt(token: string): SessionInfo | null {
   try {
     const parts = token.split('.');
     if (parts.length !== 3) return null;
     const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
-    const json = atob(base64);
+    const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=');
+    const binary = atob(padded);
+    const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+    const json = new TextDecoder().decode(bytes);
     const payload = JSON.parse(json) as {
       sub?: string;
       company_id?: string;
@@ -54,33 +47,62 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<SessionInfo | null>(null);
   const [initializing, setInitializing] = useState(true);
 
-  const clearAuth = useCallback(() => {
-    setAccessToken(null);
+  const clearAuthState = useCallback(() => {
     setTokenState(null);
     setSession(null);
   }, []);
 
+  const clearAuth = useCallback(() => {
+    setAccessToken(null, true);
+    clearAuthState();
+  }, [clearAuthState]);
+
   const applyToken = useCallback((token: string) => {
+    const parsed = decodeSessionFromJwt(token);
+    if (!parsed) {
+      setAccessToken(null, true);
+      clearAuthState();
+      return;
+    }
     setAccessToken(token);
     setTokenState(token);
-    setSession(decodeSessionFromJwt(token));
-  }, []);
+    setSession(parsed);
+  }, [clearAuthState]);
 
   useEffect(() => {
     registerUnauthorizedHandler(clearAuth);
-    return () => registerUnauthorizedHandler(null);
-  }, [clearAuth]);
+    registerTokenUpdateHandler((nextToken) => {
+      if (!nextToken) {
+        clearAuthState();
+        return;
+      }
+      const parsed = decodeSessionFromJwt(nextToken);
+      if (!parsed) {
+        clearAuthState();
+        return;
+      }
+      setTokenState(nextToken);
+      setSession(parsed);
+    });
+    return () => {
+      registerUnauthorizedHandler(null);
+      registerTokenUpdateHandler(null);
+    };
+  }, [clearAuth, clearAuthState]);
 
   useEffect(() => {
-    // Clear legacy localStorage key from old Node.js backend
-    localStorage.removeItem('adminToken');
+    try {
+      localStorage.removeItem('adminToken');
+    } catch {
+      // Ignore storage access errors in restricted browsing contexts.
+    }
 
     let cancelled = false;
     refreshAccessToken()
       .then((token) => {
         if (cancelled) return;
         if (token) applyToken(token);
-        else clearAuth();
+        else clearAuthState();
       })
       .finally(() => {
         if (!cancelled) setInitializing(false);
@@ -89,7 +111,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [applyToken, clearAuth]);
+  }, [applyToken, clearAuthState]);
 
   const login = useCallback(async (payload: AdminLoginPayload) => {
     const res = await loginAdmin(payload);
@@ -102,8 +124,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [applyToken]);
 
   const logout = useCallback(async () => {
-    await logoutSession();
-    clearAuth();
+    try {
+      await logoutSession();
+    } finally {
+      clearAuth();
+    }
   }, [clearAuth]);
 
   const value = useMemo(
@@ -112,10 +137,4 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
-}
-
-export function useAuth(): AuthContextValue {
-  const ctx = useContext(AuthContext);
-  if (!ctx) throw new Error('useAuth must be used inside AuthProvider');
-  return ctx;
 }

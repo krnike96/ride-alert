@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, RefreshCw } from 'lucide-react';
 import { getDriverOverview } from '../../services/fleetApi';
 import { listTrips } from '../../services/tripsApi';
-import { useRealtime } from '../../contexts/RealtimeContext';
-import { getLocalDateString } from '../../lib/dateUtils';
+import { useRealtime } from '../../contexts/realtimeContextStore';
+import { formatEnumLabel, getLocalDateString, isValidDateString } from '../../lib/dateUtils';
 import { parseApiError } from '../../lib/apiClient';
 import { EmptyState } from '../../components/EmptyState';
 import { IncidentActivityChart } from '../../components/IncidentChart';
@@ -31,23 +31,29 @@ export default function DriverOverview() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const requestSeqRef = useRef(0);
   const { subscribe } = useRealtime();
 
   const fetchData = useCallback(async () => {
-    if (!driverId) return;
+    if (!driverId || !isValidDateString(selectedDate)) return;
+    const seq = ++requestSeqRef.current;
     try {
       setError(null);
       const [ov, tripPage] = await Promise.all([
         getDriverOverview(driverId, selectedDate),
         listTrips({ driverId, page: 0, size: 25 }),
       ]);
+      if (seq !== requestSeqRef.current) return;
       setOverview(ov);
       setTrips(tripPage.content);
       setLastUpdated(new Date());
     } catch (err) {
+      if (seq !== requestSeqRef.current) return;
       setError(parseApiError(err).message);
     } finally {
-      setLoading(false);
+      if (seq === requestSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [driverId, selectedDate]);
 
@@ -86,7 +92,7 @@ export default function DriverOverview() {
         title={overview?.driver.name ?? 'Driver profile'}
         subtitle={
           overview
-            ? `Employee code ${overview.driver.employeeCode} | Default vehicle: ${overview.driver.defaultVehicleType}`
+            ? `Employee code ${overview.driver.employeeCode} | Default vehicle: ${formatEnumLabel(overview.driver.defaultVehicleType)}`
             : 'Loading driver record...'
         }
         actions={
@@ -98,8 +104,10 @@ export default function DriverOverview() {
               value={selectedDate}
               max={today}
               onChange={(e) => {
-                setLoading(true);
-                setSelectedDate(e.target.value);
+                if (isValidDateString(e.target.value)) {
+                  setLoading(true);
+                  setSelectedDate(e.target.value);
+                }
               }}
               className="ra-input"
               style={{ width: 'auto', minHeight: '34px' }}
@@ -161,7 +169,7 @@ export default function DriverOverview() {
                   <div className="ra-card-subtitle">Warning and critical counts on {selectedDate}</div>
                 </div>
               </div>
-              {loading && !overview ? (
+              {loading ? (
                 <Skeleton height={240} />
               ) : (
                 <IncidentActivityChart
@@ -207,32 +215,37 @@ export default function DriverOverview() {
           {trips.length === 0 ? (
             <EmptyState title="No trips recorded" message="This driver has not started any trips yet." />
           ) : (
-            <div className="ra-table-wrap">
-              <table className="ra-table">
-                <thead>
-                  <tr>
-                    <th>Start time</th>
-                    <th>End time</th>
-                    <th>Status</th>
-                    <th>Trip ID</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {trips.map((trip) => (
-                    <tr key={trip.id}>
-                      <td className="mono">{new Date(trip.startTimestamp).toLocaleString()}</td>
-                      <td className="mono">{trip.endTimestamp ? new Date(trip.endTimestamp).toLocaleString() : 'In progress'}</td>
-                      <td>
-                        <StatusBadge tone={trip.status === 'ACTIVE' ? 'amber' : 'neutral'}>
-                          {trip.status}
-                        </StatusBadge>
-                      </td>
-                      <td className="mono" style={{ fontSize: '12px', color: 'var(--text-muted)' }}>{trip.id}</td>
+            <>
+              <div style={{ padding: '10px 16px', fontSize: '12px', color: 'var(--text-muted)', borderBottom: '1px solid var(--border-default)' }}>
+                Showing the latest 25 trips for this driver.
+              </div>
+              <div className="ra-table-wrap">
+                <table className="ra-table">
+                  <thead>
+                    <tr>
+                      <th>Start time</th>
+                      <th>End time</th>
+                      <th>Status</th>
+                      <th>Trip ID</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {trips.map((trip) => (
+                      <tr key={trip.id}>
+                        <td className="mono">{new Date(trip.startTimestamp).toLocaleString()}</td>
+                        <td className="mono">{trip.endTimestamp ? new Date(trip.endTimestamp).toLocaleString() : 'In progress'}</td>
+                        <td>
+                          <StatusBadge tone={trip.status === 'ACTIVE' ? 'amber' : 'neutral'}>
+                            {trip.status}
+                          </StatusBadge>
+                        </td>
+                        <td className="mono" style={{ fontSize: '12px', color: 'var(--text-muted)' }}>{trip.id}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </div>
       )}

@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, RefreshCw } from 'lucide-react';
 import { acknowledgeAlert, listAlerts } from '../../services/alertsApi';
-import { useRealtime } from '../../contexts/RealtimeContext';
+import { useRealtime } from '../../contexts/realtimeContextStore';
 import { EmptyState } from '../../components/EmptyState';
 import { parseApiError } from '../../lib/apiClient';
 import {
@@ -27,21 +27,27 @@ export default function AlertsQueue() {
   const [ackingId, setAckingId] = useState<string | null>(null);
   const [noteById, setNoteById] = useState<Record<string, string>>({});
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const requestSeqRef = useRef(0);
   const { subscribe } = useRealtime();
 
   const fetchAlerts = useCallback(async () => {
+    const seq = ++requestSeqRef.current;
     setError(null);
     try {
       const acknowledged = filter === 'ALL' ? undefined : filter === 'ACK';
       const data = await listAlerts({ acknowledged, page, size: 20 });
+      if (seq !== requestSeqRef.current) return;
       setAlerts(data.content);
       setTotalPages(data.totalPages);
       setTotalElements(data.totalElements);
       setLastUpdated(new Date());
     } catch (err) {
+      if (seq !== requestSeqRef.current) return;
       setError(parseApiError(err).message);
     } finally {
-      setLoading(false);
+      if (seq === requestSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [filter, page]);
 
@@ -53,8 +59,10 @@ export default function AlertsQueue() {
   }, [fetchAlerts]);
 
   useEffect(() => {
+    let debounceTimer: number | null = null;
     return subscribe('alerts', () => {
-      void fetchAlerts();
+      if (debounceTimer !== null) window.clearTimeout(debounceTimer);
+      debounceTimer = window.setTimeout(() => void fetchAlerts(), 350);
     });
   }, [subscribe, fetchAlerts]);
 
@@ -68,6 +76,11 @@ export default function AlertsQueue() {
           ? prev.filter((a) => a.id !== alertId)
           : prev.map((a) => (a.id === alertId ? updated : a))
       );
+      setNoteById((prev) => {
+        const next = { ...prev };
+        delete next[alertId];
+        return next;
+      });
       if (filter === 'OPEN') {
         setTotalElements((n) => Math.max(0, n - 1));
       }

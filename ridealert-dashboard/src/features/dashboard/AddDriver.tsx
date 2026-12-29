@@ -77,6 +77,7 @@ export default function AddDriver() {
               <input
                 id="initialPin"
                 type="password"
+                autoComplete="new-password"
                 minLength={4}
                 maxLength={32}
                 required
@@ -121,20 +122,24 @@ export default function AddDriver() {
               <label htmlFor="personalContact" className="ra-label">Personal Contact</label>
               <input
                 id="personalContact"
+                type="tel"
                 value={form.personalContact}
                 onChange={(e) => setForm({ ...form, personalContact: e.target.value })}
                 className="ra-input"
               />
+              {getFieldError('personalContact') && <span className="ra-field-error">{getFieldError('personalContact')}</span>}
             </div>
 
             <div className="ra-field">
               <label htmlFor="emergencyContact" className="ra-label">Emergency Contact</label>
               <input
                 id="emergencyContact"
+                type="tel"
                 value={form.emergencyContact}
                 onChange={(e) => setForm({ ...form, emergencyContact: e.target.value })}
                 className="ra-input"
               />
+              {getFieldError('emergencyContact') && <span className="ra-field-error">{getFieldError('emergencyContact')}</span>}
             </div>
           </div>
 
@@ -146,6 +151,7 @@ export default function AddDriver() {
               onChange={(e) => setForm({ ...form, address: e.target.value })}
               className="ra-input"
             />
+            {getFieldError('address') && <span className="ra-field-error">{getFieldError('address')}</span>}
           </div>
 
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', fontSize: '13px', color: 'var(--text-primary)' }}>

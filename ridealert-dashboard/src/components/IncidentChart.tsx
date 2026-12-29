@@ -112,7 +112,7 @@ export function IncidentActivityChart({
     return { data: buckets, warningTotal: warn, criticalTotal: crit };
   }, [incidents]);
 
-  if (incidents.length === 0) {
+  if (warningTotal === 0 && criticalTotal === 0) {
     return <EmptyState message={emptyMessage} />;
   }
 

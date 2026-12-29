@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Activity,
@@ -10,8 +10,8 @@ import {
   Users,
 } from 'lucide-react';
 import { getFleetIncidents, getFleetSummary } from '../../services/fleetApi';
-import { useRealtime } from '../../contexts/RealtimeContext';
-import { dayRangeToUtcIso, getBrowserZoneId, getLocalDateString } from '../../lib/dateUtils';
+import { useRealtime } from '../../contexts/realtimeContextStore';
+import { dayRangeToUtcIso, getBrowserZoneId, getLocalDateString, isValidDateString } from '../../lib/dateUtils';
 import { parseApiError } from '../../lib/apiClient';
 import { EmptyState } from '../../components/EmptyState';
 import { IncidentActivityChart } from '../../components/IncidentChart';
@@ -34,12 +34,16 @@ export default function DashboardOverview() {
   const [selectedDate, setSelectedDate] = useState(today);
   const [summary, setSummary] = useState<FleetSummary | null>(null);
   const [incidents, setIncidents] = useState<Incident[]>([]);
+  const [totalIncidents, setTotalIncidents] = useState(0);
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const requestSeqRef = useRef(0);
   const { subscribe, status } = useRealtime();
 
   const fetchData = useCallback(async () => {
+    if (!isValidDateString(selectedDate)) return;
+    const seq = ++requestSeqRef.current;
     try {
       setFetchError(null);
       const { from, to } = dayRangeToUtcIso(selectedDate);
@@ -47,13 +51,18 @@ export default function DashboardOverview() {
         getFleetSummary(selectedDate),
         getFleetIncidents({ from, to, page: 0, size: 100 }),
       ]);
+      if (seq !== requestSeqRef.current) return;
       setSummary(sumData);
       setIncidents(incPage.content);
+      setTotalIncidents(incPage.totalElements);
       setLastUpdated(new Date());
     } catch (err) {
+      if (seq !== requestSeqRef.current) return;
       setFetchError(parseApiError(err).message);
     } finally {
-      setLoading(false);
+      if (seq === requestSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [selectedDate]);
 
@@ -65,10 +74,18 @@ export default function DashboardOverview() {
   }, [fetchData]);
 
   useEffect(() => {
-    const unsubEvents = subscribe('events', () => void fetchData());
-    const unsubTrips = subscribe('trips', () => void fetchData());
-    const unsubAlerts = subscribe('alerts', () => void fetchData());
+    let debounceTimer: number | null = null;
+    const scheduleRefresh = () => {
+      if (debounceTimer !== null) window.clearTimeout(debounceTimer);
+      debounceTimer = window.setTimeout(() => {
+        void fetchData();
+      }, 350);
+    };
+    const unsubEvents = subscribe('events', scheduleRefresh);
+    const unsubTrips = subscribe('trips', scheduleRefresh);
+    const unsubAlerts = subscribe('alerts', scheduleRefresh);
     return () => {
+      if (debounceTimer !== null) window.clearTimeout(debounceTimer);
       unsubEvents();
       unsubTrips();
       unsubAlerts();
@@ -78,7 +95,9 @@ export default function DashboardOverview() {
   const signalBreakdown = useMemo(() => {
     const counts = { FACIAL: 0, MOTION: 0, BOTH: 0, LOW: 0 };
     for (const ev of incidents) {
-      counts[ev.primarySignal] += 1;
+      if (ev.primarySignal in counts) {
+        counts[ev.primarySignal] += 1;
+      }
       if (ev.lightCondition === 'LOW') counts.LOW += 1;
     }
     return counts;
@@ -102,8 +121,10 @@ export default function DashboardOverview() {
               id="overview-date"
               value={selectedDate}
               onChange={(e) => {
-                setLoading(true);
-                setSelectedDate(e.target.value);
+                if (isValidDateString(e.target.value)) {
+                  setLoading(true);
+                  setSelectedDate(e.target.value);
+                }
               }}
               max={today}
               className="ra-input"
@@ -124,9 +145,17 @@ export default function DashboardOverview() {
         }
       />
 
-      {status === 'DISCONNECTED' && (
+      {(status === 'DISCONNECTED' || status === 'RECONNECTING') && (
         <Banner tone="neutral">
-          Real-time connection is unavailable. Showing last fetched values until reconnected.
+          {status === 'RECONNECTING'
+            ? 'Real-time connection interrupted. Reconnecting while showing last fetched values.'
+            : 'Real-time connection is unavailable. Showing last fetched values until reconnected.'}
+        </Banner>
+      )}
+
+      {totalIncidents > incidents.length && (
+        <Banner tone="amber">
+          Charts and map preview show the latest {incidents.length} of {totalIncidents} events on {selectedDate}. KPI cards reflect full backend totals.
         </Banner>
       )}
 

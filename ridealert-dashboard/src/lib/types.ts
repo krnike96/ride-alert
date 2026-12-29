@@ -93,13 +93,6 @@ export interface DriverOverview {
   incidents: Incident[];
 }
 
-export interface TrendPoint {
-  eventTimestamp: string;
-  fatigueLevel: FatigueLevel;
-  primarySignal: PrimarySignal;
-  lightCondition: LightCondition;
-}
-
 export interface AlertItem {
   id: string;
   fatigueEventId: string;

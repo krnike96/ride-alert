@@ -22,6 +22,7 @@ export default function VehiclesPage() {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
   const [regNumber, setRegNumber] = useState('');
   const [vehicleType, setVehicleType] = useState<VehicleType>('TWO_WHEELER');
   const [saving, setSaving] = useState(false);
@@ -47,18 +48,34 @@ export default function VehiclesPage() {
     return () => window.clearTimeout(timer);
   }, [fetchVehicles]);
 
+  const closeModal = () => {
+    setModalOpen(false);
+    setModalError(null);
+    setRegNumber('');
+    setVehicleType('TWO_WHEELER');
+  };
+
   const handleCreate = async (e: FormEvent) => {
     e.preventDefault();
+    const trimmed = regNumber.trim();
+    if (!trimmed) {
+      setModalError('Registration number is required.');
+      return;
+    }
     setSaving(true);
+    setModalError(null);
     setError(null);
     try {
-      const created = await createVehicle({ registrationNumber: regNumber, vehicleType });
+      const created = await createVehicle({ registrationNumber: trimmed, vehicleType });
       setMessage(`Registered vehicle ${created.registrationNumber}.`);
-      setRegNumber('');
-      setModalOpen(false);
-      await fetchVehicles();
+      closeModal();
+      if (page !== 0) {
+        setPage(0);
+      } else {
+        await fetchVehicles();
+      }
     } catch (err) {
-      setError(parseApiError(err).message);
+      setModalError(parseApiError(err).message);
     } finally {
       setSaving(false);
     }
@@ -142,8 +159,9 @@ export default function VehiclesPage() {
         )}
       </div>
 
-      <Modal open={modalOpen} title="Register vehicle" onClose={() => setModalOpen(false)}>
+      <Modal open={modalOpen} title="Register vehicle" onClose={closeModal}>
         <form onSubmit={(e) => void handleCreate(e)} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          {modalError && <Banner tone="critical">{modalError}</Banner>}
           <div className="ra-field">
             <label htmlFor="veh-reg" className="ra-label">Registration number</label>
             <input
@@ -153,7 +171,10 @@ export default function VehiclesPage() {
               className="ra-input"
               placeholder="MH12AB1234"
               value={regNumber}
-              onChange={(e) => setRegNumber(e.target.value)}
+              onChange={(e) => {
+                setRegNumber(e.target.value);
+                setModalError(null);
+              }}
             />
           </div>
           <div className="ra-field">
@@ -170,7 +191,7 @@ export default function VehiclesPage() {
             </select>
           </div>
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
-            <button type="button" className="ra-btn" onClick={() => setModalOpen(false)}>Cancel</button>
+            <button type="button" className="ra-btn" onClick={closeModal}>Cancel</button>
             <button type="submit" className="ra-btn ra-btn-primary" disabled={saving}>
               {saving ? 'Saving...' : 'Save vehicle'}
             </button>

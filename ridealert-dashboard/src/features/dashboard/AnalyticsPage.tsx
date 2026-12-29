@@ -19,7 +19,7 @@ import {
   YAxis,
 } from 'recharts';
 import { getFleetIncidents } from '../../services/fleetApi';
-import { dayRangeToUtcIso, getBrowserZoneId, getLocalDateString } from '../../lib/dateUtils';
+import { dayRangeToUtcIso, getBrowserZoneId, getLocalDateString, isValidDateString } from '../../lib/dateUtils';
 import { parseApiError } from '../../lib/apiClient';
 import { EmptyState } from '../../components/EmptyState';
 import {
@@ -65,7 +65,11 @@ export default function AnalyticsPage() {
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
 
   const loadAnalytics = useCallback(async () => {
-    if (!fromDate || !toDate) return;
+    if (!isValidDateString(fromDate) || !isValidDateString(toDate)) {
+      setRangeError('Select valid start and end dates.');
+      setLoading(false);
+      return;
+    }
     if (fromDate > toDate) {
       setRangeError('Start date must be on or before end date.');
       setLoading(false);
@@ -85,17 +89,20 @@ export default function AnalyticsPage() {
       const { from } = dayRangeToUtcIso(fromDate);
       const { to } = dayRangeToUtcIso(toDate);
 
-      const collected: Incident[] = [];
-      let total = 0;
-      let page = 0;
-      let hasMore = true;
+      const firstPage = await getFleetIncidents({ from, to, page: 0, size: PAGE_SIZE });
+      const collected: Incident[] = [...firstPage.content];
+      const total = firstPage.totalElements;
+      const remainingPages = Math.min(firstPage.totalPages, MAX_PAGES) - 1;
 
-      while (hasMore && page < MAX_PAGES) {
-        const res = await getFleetIncidents({ from, to, page, size: PAGE_SIZE });
-        collected.push(...res.content);
-        total = res.totalElements;
-        hasMore = !res.last && res.content.length > 0;
-        page += 1;
+      if (remainingPages > 0) {
+        const rest = await Promise.all(
+          Array.from({ length: remainingPages }, (_, idx) =>
+            getFleetIncidents({ from, to, page: idx + 1, size: PAGE_SIZE })
+          )
+        );
+        for (const pageRes of rest) {
+          collected.push(...pageRes.content);
+        }
       }
 
       setIncidents(collected);
@@ -322,6 +329,13 @@ export default function AnalyticsPage() {
 
       {loading ? (
         <div className="ra-card"><Skeleton height={280} /></div>
+      ) : rangeError ? (
+        <div className="ra-card">
+          <EmptyState
+            title="Adjust date range"
+            message={rangeError}
+          />
+        </div>
       ) : incidents.length === 0 ? (
         <div className="ra-card">
           <EmptyState
@@ -355,7 +369,12 @@ export default function AnalyticsPage() {
                     allowDecimals={false}
                     width={36}
                   />
-                  <Tooltip contentStyle={tooltipStyle} />
+                  <Tooltip
+                    contentStyle={tooltipStyle}
+                    labelStyle={{ color: 'var(--text-primary)', fontWeight: 600 }}
+                    itemStyle={{ color: 'var(--text-secondary)' }}
+                    cursor={{ fill: 'var(--bg-surface-hover)', opacity: 0.7 }}
+                  />
                   <Legend />
                   <Bar dataKey="warning" name="Warning" stackId="a" fill="#F2A900" radius={[0, 0, 0, 0]} />
                   <Bar dataKey="critical" name="Critical" stackId="a" fill="#D94841" radius={[4, 4, 0, 0]} />
@@ -427,7 +446,12 @@ export default function AnalyticsPage() {
                   allowDecimals={false}
                   width={36}
                 />
-                <Tooltip contentStyle={tooltipStyle} />
+                <Tooltip
+                  contentStyle={tooltipStyle}
+                  labelStyle={{ color: 'var(--text-primary)', fontWeight: 600 }}
+                  itemStyle={{ color: 'var(--text-secondary)' }}
+                  cursor={{ fill: 'var(--bg-surface-hover)', opacity: 0.7 }}
+                />
                 <Bar dataKey="events" name="Events" fill="var(--chart-bar-neutral)" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>

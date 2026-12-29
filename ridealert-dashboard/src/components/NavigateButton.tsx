@@ -1,4 +1,5 @@
 import { Navigation } from 'lucide-react';
+import { isValidCoordinatePair } from '../lib/dateUtils';
 
 interface NavigateButtonProps {
   latitude: number | null;
@@ -7,7 +8,7 @@ interface NavigateButtonProps {
 }
 
 export function NavigateButton({ latitude, longitude, label }: NavigateButtonProps) {
-  if (latitude === null || longitude === null) {
+  if (!isValidCoordinatePair(latitude, longitude)) {
     return null;
   }
   const href = `https://www.google.com/maps/dir/?api=1&destination=${latitude},${longitude}`;
