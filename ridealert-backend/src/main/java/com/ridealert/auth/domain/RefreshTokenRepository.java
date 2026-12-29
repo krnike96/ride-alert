@@ -32,4 +32,12 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, UUID
             @Param("subjectId") UUID subjectId,
             @Param("now") Instant now
     );
+
+    @Modifying
+    @Query("""
+            DELETE FROM RefreshToken rt
+             WHERE rt.expiresAt < :cutoff
+                OR (rt.revokedAt IS NOT NULL AND rt.revokedAt < :cutoff)
+            """)
+    int deleteExpiredOrRevokedBefore(@Param("cutoff") Instant cutoff);
 }

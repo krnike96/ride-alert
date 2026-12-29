@@ -70,4 +70,8 @@ public interface FatigueEventRepository extends JpaRepository<FatigueEvent, UUID
     @Modifying
     @Query("DELETE FROM FatigueEvent e WHERE e.companyId = :companyId AND e.eventTimestamp < :cutoff")
     int deleteOlderThan(@Param("companyId") UUID companyId, @Param("cutoff") Instant cutoff);
+
+    @Modifying
+    @Query("DELETE FROM FatigueEvent e WHERE e.eventTimestamp < :cutoff")
+    int deleteAllOlderThan(@Param("cutoff") Instant cutoff);
 }
