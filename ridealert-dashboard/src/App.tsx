@@ -13,6 +13,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Settings,
+  Smartphone,
   Sun,
   Truck,
   UserPlus,
@@ -36,6 +37,7 @@ const EventsList = lazy(() => import('./features/dashboard/EventsList'));
 const VehiclesPage = lazy(() => import('./features/dashboard/VehiclesPage'));
 const AnalyticsPage = lazy(() => import('./features/dashboard/AnalyticsPage'));
 const SettingsPage = lazy(() => import('./features/settings/SettingsPage'));
+const GetAppPage = lazy(() => import('./features/app/GetAppPage'));
 const AlertsQueue = lazy(() => import('./features/alerts/AlertsQueue'));
 const Login = lazy(() => import('./features/auth/Login'));
 const Signup = lazy(() => import('./features/auth/Signup'));
@@ -64,6 +66,7 @@ const NAV_GROUPS = [
   {
     label: 'System',
     items: [
+      { to: '/get-app', label: 'Get App', icon: Smartphone },
       { to: '/settings', label: 'Settings', icon: Settings },
     ],
   },
@@ -359,6 +362,7 @@ function AppRoutes({ theme, onToggleTheme }: { theme: ThemeMode; onToggleTheme: 
         <Route path="/analytics" element={<ProtectedRoute theme={theme} onToggleTheme={onToggleTheme}><AnalyticsPage /></ProtectedRoute>} />
         <Route path="/vehicles" element={<ProtectedRoute theme={theme} onToggleTheme={onToggleTheme}><VehiclesPage /></ProtectedRoute>} />
         <Route path="/add-driver" element={<ProtectedRoute theme={theme} onToggleTheme={onToggleTheme}><AddDriver /></ProtectedRoute>} />
+        <Route path="/get-app" element={<ProtectedRoute theme={theme} onToggleTheme={onToggleTheme}><GetAppPage /></ProtectedRoute>} />
         <Route path="/settings" element={<ProtectedRoute theme={theme} onToggleTheme={onToggleTheme}><SettingsPage theme={theme} onToggleTheme={onToggleTheme} /></ProtectedRoute>} />
         <Route path="*" element={<Navigate to={session ? '/' : '/login'} replace />} />
       </Routes>

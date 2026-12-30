@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Eye, EyeOff, ShieldAlert } from 'lucide-react';
+import { Download, Eye, EyeOff, ShieldAlert, Smartphone } from 'lucide-react';
 import { useAuth } from '../../contexts/authContextStore';
 import { parseApiError } from '../../lib/apiClient';
+import { ANDROID_APK_URL, ANDROID_APP_VERSION } from '../../lib/appDownload';
 import { getBrowserZoneId } from '../../lib/dateUtils';
 import { Banner } from '../../components/ui';
 import type { ApiFieldError } from '../../lib/types';
@@ -171,6 +172,33 @@ export default function Signup() {
               Sign in
             </Link>
           </p>
+
+          <div
+            style={{
+              marginTop: '20px',
+              paddingTop: '16px',
+              borderTop: '1px solid var(--border-default)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '8px',
+              flexWrap: 'wrap',
+            }}
+          >
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', fontSize: '12.5px', color: 'var(--text-secondary)' }}>
+              <Smartphone size={15} aria-hidden="true" style={{ color: 'var(--color-brand-primary)' }} />
+              <span>Driver app ({ANDROID_APP_VERSION})</span>
+            </div>
+            <a
+              href={ANDROID_APK_URL}
+              download
+              rel="noopener noreferrer"
+              className="ra-btn ra-btn-sm"
+            >
+              <Download size={13} aria-hidden="true" />
+              <span>Get APK</span>
+            </a>
+          </div>
         </div>
       </main>
     </div>

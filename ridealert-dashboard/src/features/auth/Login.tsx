@@ -1,9 +1,11 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Eye, EyeOff, ShieldAlert } from 'lucide-react';
+import { Download, Eye, EyeOff, QrCode, ShieldAlert, Smartphone } from 'lucide-react';
 import { useAuth } from '../../contexts/authContextStore';
 import { parseApiError } from '../../lib/apiClient';
-import { Banner } from '../../components/ui';
+import { ANDROID_APK_URL, ANDROID_APP_VERSION } from '../../lib/appDownload';
+import { AppDownloadActions, AppDownloadQr, AppMetaSummary } from '../../components/AppDownloadQr';
+import { Banner, Modal } from '../../components/ui';
 
 export default function Login() {
   const [identifier, setIdentifier] = useState('');
@@ -11,6 +13,7 @@ export default function Login() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [appModalOpen, setAppModalOpen] = useState(false);
   const navigate = useNavigate();
   const { login } = useAuth();
 
@@ -125,8 +128,59 @@ export default function Login() {
               Register fleet
             </Link>
           </p>
+
+          <div
+            style={{
+              marginTop: '20px',
+              paddingTop: '16px',
+              borderTop: '1px solid var(--border-default)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '8px',
+              flexWrap: 'wrap',
+            }}
+          >
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', fontSize: '12.5px', color: 'var(--text-secondary)' }}>
+              <Smartphone size={15} aria-hidden="true" style={{ color: 'var(--color-brand-primary)' }} />
+              <span>Driver app ({ANDROID_APP_VERSION})</span>
+            </div>
+            <div style={{ display: 'inline-flex', gap: '6px' }}>
+              <a
+                href={ANDROID_APK_URL}
+                download
+                rel="noopener noreferrer"
+                className="ra-btn ra-btn-sm"
+              >
+                <Download size={13} aria-hidden="true" />
+                <span>Get APK</span>
+              </a>
+              <button
+                type="button"
+                className="ra-btn ra-btn-sm ra-btn-ghost"
+                onClick={() => setAppModalOpen(true)}
+                aria-label="Show QR code to download Android app"
+              >
+                <QrCode size={14} aria-hidden="true" />
+                <span>QR</span>
+              </button>
+            </div>
+          </div>
         </div>
       </main>
+
+      <Modal open={appModalOpen} title="Get RideAlert for Android" onClose={() => setAppModalOpen(false)}>
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '16px', textAlign: 'center' }}>
+          <AppDownloadQr size={176} />
+          <div>
+            <p style={{ margin: '0 0 4px 0', fontSize: '13.5px', color: 'var(--text-secondary)' }}>
+              Scan this QR code with an Android phone or download the APK directly.
+            </p>
+            <AppMetaSummary />
+          </div>
+          <AppDownloadActions compact />
+        </div>
+      </Modal>
     </div>
   );
 }
