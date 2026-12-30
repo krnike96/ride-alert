@@ -34,6 +34,36 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, UUID
             @Param("now") Instant now
     );
 
+    @Query("""
+            SELECT COUNT(rt) > 0
+              FROM RefreshToken rt
+             WHERE rt.subjectType = :subjectType
+               AND rt.subjectId = :subjectId
+               AND rt.revokedAt IS NULL
+               AND rt.expiresAt > :now
+            """)
+    boolean existsActiveForSubject(
+            @Param("subjectType") RefreshToken.SubjectType subjectType,
+            @Param("subjectId") UUID subjectId,
+            @Param("now") Instant now
+    );
+
+    @Query("""
+            SELECT COUNT(rt) > 0
+              FROM RefreshToken rt
+             WHERE rt.subjectType = :subjectType
+               AND rt.subjectId = :subjectId
+               AND rt.deviceId = :deviceId
+               AND rt.revokedAt IS NULL
+               AND rt.expiresAt > :now
+            """)
+    boolean existsActiveForSubjectAndDevice(
+            @Param("subjectType") RefreshToken.SubjectType subjectType,
+            @Param("subjectId") UUID subjectId,
+            @Param("deviceId") UUID deviceId,
+            @Param("now") Instant now
+    );
+
     @Modifying
     @Query("""
             UPDATE RefreshToken rt

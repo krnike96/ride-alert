@@ -135,7 +135,7 @@ public class DriverAndTokenAuthService {
 
         AuthenticatedPrincipal principal = new AuthenticatedPrincipal(
                 driver.getId(), driver.getCompanyId(), Role.DRIVER, driver.getEmployeeCode());
-        var accessToken = jwtService.issueAccessToken(principal, jwtProperties.mobileAccessTokenTtl());
+        var accessToken = jwtService.issueAccessToken(principal, jwtProperties.mobileAccessTokenTtl(), deviceId);
         var refreshToken = refreshTokenService.issue(
                 driver.getCompanyId(), RefreshToken.SubjectType.DRIVER, driver.getId(), deviceId, jwtProperties.mobileRefreshTokenTtl());
 
@@ -165,7 +165,8 @@ public class DriverAndTokenAuthService {
         Duration accessTtl = rotated.subjectType() == RefreshToken.SubjectType.DRIVER
                 ? jwtProperties.mobileAccessTokenTtl()
                 : jwtProperties.webAccessTokenTtl();
-        var accessToken = jwtService.issueAccessToken(principal, accessTtl);
+        UUID deviceId = rotated.subjectType() == RefreshToken.SubjectType.DRIVER ? rotated.deviceId() : null;
+        var accessToken = jwtService.issueAccessToken(principal, accessTtl, deviceId);
 
         AuthDtos.TokenRefreshResponse body = new AuthDtos.TokenRefreshResponse(
                 accessToken.value(),

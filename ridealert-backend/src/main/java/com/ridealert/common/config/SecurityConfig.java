@@ -1,6 +1,7 @@
 package com.ridealert.common.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.ridealert.auth.domain.RefreshTokenRepository;
 import com.ridealert.common.error.ErrorCode;
 import com.ridealert.common.security.RideAlertJwtAuthenticationConverter;
 import com.ridealert.common.web.CorrelationIdFilter;
@@ -24,6 +25,7 @@ import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import java.net.URI;
+import java.time.Clock;
 import java.util.List;
 
 @Configuration
@@ -34,11 +36,21 @@ public class SecurityConfig {
     private final AppProperties appProperties;
     private final ObjectMapper objectMapper;
     private final JwtDecoder jwtDecoder;
+    private final RefreshTokenRepository refreshTokenRepository;
+    private final Clock clock;
 
-    public SecurityConfig(AppProperties appProperties, ObjectMapper objectMapper, JwtDecoder jwtDecoder) {
+    public SecurityConfig(
+            AppProperties appProperties,
+            ObjectMapper objectMapper,
+            JwtDecoder jwtDecoder,
+            RefreshTokenRepository refreshTokenRepository,
+            Clock clock
+    ) {
         this.appProperties = appProperties;
         this.objectMapper = objectMapper;
         this.jwtDecoder = jwtDecoder;
+        this.refreshTokenRepository = refreshTokenRepository;
+        this.clock = clock;
     }
 
     @Bean
@@ -57,7 +69,8 @@ public class SecurityConfig {
                 .oauth2ResourceServer(oauth2 -> oauth2
                         .jwt(jwt -> jwt
                                 .decoder(jwtDecoder)
-                                .jwtAuthenticationConverter(new RideAlertJwtAuthenticationConverter()))
+                                .jwtAuthenticationConverter(
+                                        new RideAlertJwtAuthenticationConverter(refreshTokenRepository, clock)))
                         .authenticationEntryPoint((request, response, authException) ->
                                 writeProblem(response, HttpStatus.UNAUTHORIZED, ErrorCode.UNAUTHORIZED,
                                         "Authentication required.", request.getRequestURI())))

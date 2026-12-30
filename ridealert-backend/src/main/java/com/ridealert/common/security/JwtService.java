@@ -24,6 +24,7 @@ public class JwtService {
     public static final String CLAIM_COMPANY_ID = "company_id";
     public static final String CLAIM_ROLE = "role";
     public static final String CLAIM_HANDLE = "handle";
+    public static final String CLAIM_DEVICE_ID = "did";
 
     private final JwtEncoder jwtEncoder;
     private final JwtDecoder jwtDecoder;
@@ -38,11 +39,15 @@ public class JwtService {
     }
 
     public IssuedToken issueAccessToken(AuthenticatedPrincipal principal, Duration ttl) {
+        return issueAccessToken(principal, ttl, null);
+    }
+
+    public IssuedToken issueAccessToken(AuthenticatedPrincipal principal, Duration ttl, UUID deviceId) {
         Instant now = clock.instant();
         Instant expiresAt = now.plus(ttl);
 
         JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();
-        JwtClaimsSet claims = JwtClaimsSet.builder()
+        JwtClaimsSet.Builder builder = JwtClaimsSet.builder()
                 .issuer(jwtProperties.issuer())
                 .issuedAt(now)
                 .expiresAt(expiresAt)
@@ -50,10 +55,12 @@ public class JwtService {
                 .id(UUID.randomUUID().toString())
                 .claim(CLAIM_COMPANY_ID, principal.companyId().toString())
                 .claim(CLAIM_ROLE, principal.role().name())
-                .claim(CLAIM_HANDLE, principal.usernameOrCode())
-                .build();
+                .claim(CLAIM_HANDLE, principal.usernameOrCode());
+        if (deviceId != null) {
+            builder.claim(CLAIM_DEVICE_ID, deviceId.toString());
+        }
 
-        String token = jwtEncoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
+        String token = jwtEncoder.encode(JwtEncoderParameters.from(header, builder.build())).getTokenValue();
         return new IssuedToken(token, expiresAt, ttl.toSeconds());
     }
 
@@ -72,6 +79,11 @@ public class JwtService {
         Role role = Role.valueOf(jwt.getClaimAsString(CLAIM_ROLE));
         String handle = jwt.getClaimAsString(CLAIM_HANDLE);
         return new AuthenticatedPrincipal(subjectId, companyId, role, handle);
+    }
+
+    public static UUID deviceIdFromJwt(Jwt jwt) {
+        String raw = jwt.getClaimAsString(CLAIM_DEVICE_ID);
+        return (raw == null || raw.isBlank()) ? null : UUID.fromString(raw);
     }
 
     public record IssuedToken(String value, Instant expiresAt, long expiresInSeconds) {

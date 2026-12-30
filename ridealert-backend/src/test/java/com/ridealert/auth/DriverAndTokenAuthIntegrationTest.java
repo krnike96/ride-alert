@@ -29,6 +29,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.springframework.http.HttpHeaders.AUTHORIZATION;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -180,10 +181,14 @@ class DriverAndTokenAuthIntegrationTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.detail", containsString("active trip")));
 
-        // Admin releases session -> Device 2 can now log in and old Device 1 tokens are revoked
+        // Admin releases session -> Device 1 access & refresh tokens are immediately rejected
         mockMvc.perform(post("/api/v1/drivers/" + driver.getId() + "/revoke-sessions")
                         .header(AUTHORIZATION, "Bearer " + adminToken))
                 .andExpect(status().isNoContent());
+
+        mockMvc.perform(get("/api/v1/drivers/me")
+                        .header(AUTHORIZATION, "Bearer " + dev1NewAccess))
+                .andExpect(status().isUnauthorized());
 
         mockMvc.perform(post("/api/v1/auth/refresh")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -195,10 +200,21 @@ class DriverAndTokenAuthIntegrationTest {
                         .content(objectMapper.writeValueAsString(new AuthDtos.RefreshRequest(dev1NewRefresh))))
                 .andExpect(status().isUnauthorized());
 
-        mockMvc.perform(post("/api/v1/auth/driver/login")
+        // Device 2 logs in cleanly; Device 1's old access token STILL returns 401
+        JsonNode dev2Json = objectMapper.readTree(mockMvc.perform(post("/api/v1/auth/driver/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(dev2Login)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.accessToken").isNotEmpty());
+                .andExpect(jsonPath("$.accessToken").isNotEmpty())
+                .andReturn().getResponse().getContentAsString());
+        String dev2Access = dev2Json.get("accessToken").asText();
+
+        mockMvc.perform(get("/api/v1/drivers/me")
+                        .header(AUTHORIZATION, "Bearer " + dev1NewAccess))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(get("/api/v1/drivers/me")
+                        .header(AUTHORIZATION, "Bearer " + dev2Access))
+                .andExpect(status().isOk());
     }
 }
