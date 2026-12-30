@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { KeyRound, Plus, Search, Trash2 } from 'lucide-react';
+import { KeyRound, LogOut, Plus, Search, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { archiveDriver, listDrivers, resetDriverPin } from '../../services/driversApi';
+import { archiveDriver, listDrivers, resetDriverPin, revokeDriverSessions } from '../../services/driversApi';
+import { useAuth } from '../../contexts/authContextStore';
 import { parseApiError } from '../../lib/apiClient';
 import { EmptyState } from '../../components/EmptyState';
 import {
@@ -17,6 +18,8 @@ import {
 import type { Driver } from '../../lib/types';
 
 export default function DriversList() {
+  const { session } = useAuth();
+  const isAdmin = session?.role === 'ADMIN';
   const [drivers, setDrivers] = useState<Driver[]>([]);
   const [page, setPage] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
@@ -27,6 +30,8 @@ export default function DriversList() {
   const [message, setMessage] = useState<string | null>(null);
   const [archiveTarget, setArchiveTarget] = useState<Driver | null>(null);
   const [archiving, setArchiving] = useState(false);
+  const [releaseTarget, setReleaseTarget] = useState<Driver | null>(null);
+  const [releasing, setReleasing] = useState(false);
   const [pinTarget, setPinTarget] = useState<Driver | null>(null);
   const [newPin, setNewPin] = useState('');
   const [pinError, setPinError] = useState<string | null>(null);
@@ -64,6 +69,25 @@ export default function DriversList() {
         (d.assignedVehicleRegistrationNumber ?? '').toLowerCase().includes(needle)
     );
   }, [drivers, query]);
+
+  const confirmReleaseSession = async () => {
+    if (!releaseTarget) return;
+    setReleasing(true);
+    setError(null);
+    try {
+      await revokeDriverSessions(releaseTarget.id);
+      const msg = `Released active mobile session for ${releaseTarget.name}. They can now sign in on another device.`;
+      setMessage(msg);
+      toast.success(msg);
+      setReleaseTarget(null);
+    } catch (err) {
+      const msg = parseApiError(err).message;
+      setError(msg);
+      toast.error(msg);
+    } finally {
+      setReleasing(false);
+    }
+  };
 
   const confirmArchive = async () => {
     if (!archiveTarget) return;
@@ -197,7 +221,18 @@ export default function DriversList() {
                         </StatusBadge>
                       </td>
                       <td style={{ textAlign: 'right' }}>
-                        <div style={{ display: 'inline-flex', gap: '6px' }}>
+                        <div style={{ display: 'inline-flex', gap: '6px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              className="ra-btn ra-btn-sm"
+                              onClick={() => setReleaseTarget(driver)}
+                              title="Sign this driver out of their current phone"
+                            >
+                              <LogOut size={13} aria-hidden="true" />
+                              <span>Release session</span>
+                            </button>
+                          )}
                           <button
                             type="button"
                             className="ra-btn ra-btn-sm"
@@ -238,6 +273,20 @@ export default function DriversList() {
           </>
         )}
       </div>
+
+      <ConfirmDialog
+        open={releaseTarget !== null}
+        title="Release mobile session"
+        description={
+          releaseTarget
+            ? `Revoke the active mobile session for ${releaseTarget.name} (${releaseTarget.employeeCode})? Use this if their phone was lost or replaced so they can sign in on a new device. Any offline monitoring currently running on their phone will keep alerting safely until stopped.`
+            : ''
+        }
+        confirmLabel="Release session"
+        loading={releasing}
+        onConfirm={() => void confirmReleaseSession()}
+        onCancel={() => setReleaseTarget(null)}
+      />
 
       <ConfirmDialog
         open={archiveTarget !== null}

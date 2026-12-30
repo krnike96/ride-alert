@@ -18,3 +18,7 @@ export async function archiveDriver(driverId: string): Promise<void> {
 export async function resetDriverPin(driverId: string, newPin: string): Promise<void> {
   await apiClient.post(`/drivers/${driverId}/reset-pin`, { newPin });
 }
+
+export async function revokeDriverSessions(driverId: string): Promise<void> {
+  await apiClient.post(`/drivers/${driverId}/revoke-sessions`);
+}
