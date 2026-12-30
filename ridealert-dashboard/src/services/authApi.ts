@@ -15,13 +15,17 @@ export interface AdminLoginPayload {
 }
 
 export async function signupAdmin(payload: AdminSignupPayload): Promise<AdminAuthResponse> {
-  const { data } = await apiClient.post<AdminAuthResponse>('/auth/admin/signup', payload);
+  const { data } = await apiClient.post<AdminAuthResponse>('/auth/admin/signup', payload, {
+    timeout: 75_000,
+  });
   setAccessToken(data.accessToken);
   return data;
 }
 
 export async function loginAdmin(payload: AdminLoginPayload): Promise<AdminAuthResponse> {
-  const { data } = await apiClient.post<AdminAuthResponse>('/auth/admin/login', payload);
+  const { data } = await apiClient.post<AdminAuthResponse>('/auth/admin/login', payload, {
+    timeout: 75_000,
+  });
   setAccessToken(data.accessToken);
   return data;
 }

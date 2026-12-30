@@ -2,6 +2,7 @@ import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import type { ProblemDetailError, TokenRefreshResponse } from './types';
 
 export const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080/api/v1';
+export const API_ORIGIN = API_BASE_URL.replace(/\/api\/v1\/?$/, '');
 
 let inMemoryAccessToken: string | null = null;
 let authGeneration = 0;
@@ -53,11 +54,17 @@ export function parseApiError(err: unknown): ApiError {
     const axiosErr = err as AxiosError<Partial<ProblemDetailError>>;
     const data = axiosErr.response?.data;
     const status = axiosErr.response?.status ?? 0;
+    const isTimeout = axiosErr.code === 'ECONNABORTED';
+    const fallbackDetail = isTimeout
+      ? 'The server took too long to respond. If it was sleeping, wait a moment and try again.'
+      : status === 0
+        ? 'Unable to reach backend server.'
+        : axiosErr.message;
     return new ApiError({
       status,
-      code: data?.code ?? (status === 0 ? 'NETWORK_ERROR' : 'REQUEST_ERROR'),
+      code: data?.code ?? (isTimeout ? 'TIMEOUT' : status === 0 ? 'NETWORK_ERROR' : 'REQUEST_ERROR'),
       title: data?.title ?? 'Request Error',
-      detail: data?.detail ?? (status === 0 ? 'Unable to reach backend server.' : axiosErr.message),
+      detail: data?.detail ?? fallbackDetail,
       traceId: data?.traceId,
       errors: data?.errors,
     });
@@ -73,7 +80,7 @@ export function parseApiError(err: unknown): ApiError {
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,
   withCredentials: true,
-  timeout: 15_000,
+  timeout: 30_000,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -84,7 +91,7 @@ async function performRefreshRequest(requestGen: number): Promise<string | null>
     const res = await axios.post<TokenRefreshResponse>(
       `${API_BASE_URL}/auth/refresh`,
       {},
-      { withCredentials: true, timeout: 10_000 }
+      { withCredentials: true, timeout: 20_000 }
     );
     if (requestGen !== authGeneration) {
       return null;

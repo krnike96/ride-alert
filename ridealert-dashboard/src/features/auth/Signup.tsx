@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Download, Eye, EyeOff, ShieldAlert, Smartphone } from 'lucide-react';
 import { useAuth } from '../../contexts/authContextStore';
+import { useBackendWakeup } from '../../hooks/useBackendWakeup';
 import { parseApiError } from '../../lib/apiClient';
 import { ANDROID_APK_URL, ANDROID_APP_VERSION } from '../../lib/appDownload';
 import { getBrowserZoneId } from '../../lib/dateUtils';
@@ -17,6 +18,7 @@ export default function Signup() {
   const [error, setError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<ApiFieldError[]>([]);
   const [loading, setLoading] = useState(false);
+  const waking = useBackendWakeup();
   const { signup } = useAuth();
   const navigate = useNavigate();
 
@@ -74,6 +76,11 @@ export default function Signup() {
           </div>
 
           <form onSubmit={(e) => void handleSubmit(e)} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            {waking && !error && (
+              <Banner tone="amber">
+                Waking up backend server (free tier cold start can take 30 to 60 seconds)...
+              </Banner>
+            )}
             {error && <Banner tone="critical">{error}</Banner>}
 
             <div className="ra-field">
