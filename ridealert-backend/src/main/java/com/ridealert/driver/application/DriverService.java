@@ -125,6 +125,17 @@ public class DriverService {
     }
 
     @Transactional
+    public void revokeSessions(AuthenticatedPrincipal actor, UUID driverId, String ipAddress) {
+        Driver driver = findActiveOrThrow(actor.companyId(), driverId);
+        int revokedCount = refreshTokenService.revokeAll(RefreshToken.SubjectType.DRIVER, driver.getId());
+        auditService.record(
+                actor.companyId(), AuditLog.ActorType.USER, actor.subjectId(),
+                "DRIVER_SESSIONS_REVOKED", "DRIVER", driver.getId().toString(),
+                Map.of("revokedSessions", revokedCount), ipAddress
+        );
+    }
+
+    @Transactional
     public void softDelete(AuthenticatedPrincipal actor, UUID driverId, String ipAddress) {
         Driver driver = findActiveOrThrow(actor.companyId(), driverId);
         var now = clock.instant();

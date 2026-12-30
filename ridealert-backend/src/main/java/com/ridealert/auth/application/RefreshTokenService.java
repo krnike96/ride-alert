@@ -17,6 +17,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.UUID;
 
 @Service
@@ -121,9 +122,14 @@ public class RefreshTokenService {
                 .ifPresent(token -> token.revoke(now));
     }
 
+    @Transactional(readOnly = true)
+    public List<RefreshToken> findActive(RefreshToken.SubjectType subjectType, UUID subjectId) {
+        return refreshTokenRepository.findActiveForSubject(subjectType, subjectId, clock.instant());
+    }
+
     @Transactional
-    public void revokeAll(RefreshToken.SubjectType subjectType, UUID subjectId) {
-        refreshTokenRepository.revokeAllForSubject(subjectType, subjectId, clock.instant());
+    public int revokeAll(RefreshToken.SubjectType subjectType, UUID subjectId) {
+        return refreshTokenRepository.revokeAllForSubject(subjectType, subjectId, clock.instant());
     }
 
     static String sha256Hex(String value) {

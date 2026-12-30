@@ -83,6 +83,17 @@ public class DriverController {
         return ResponseEntity.noContent().build();
     }
 
+    @PostMapping("/{driverId}/revoke-sessions")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<Void> revokeSessions(
+            @AuthenticationPrincipal AuthenticatedPrincipal principal,
+            @PathVariable UUID driverId,
+            HttpServletRequest httpRequest
+    ) {
+        driverService.revokeSessions(principal, driverId, httpRequest.getRemoteAddr());
+        return ResponseEntity.noContent().build();
+    }
+
     @DeleteMapping("/{driverId}")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Void> archive(

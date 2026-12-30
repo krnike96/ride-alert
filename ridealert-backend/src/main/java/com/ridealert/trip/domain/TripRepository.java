@@ -57,4 +57,16 @@ public interface TripRepository extends JpaRepository<Trip, UUID> {
             @Param("driverId") UUID driverId,
             @Param("since") Instant since
     );
+
+    @Query("""
+            SELECT COUNT(t) > 0
+              FROM Trip t
+             WHERE t.companyId = :companyId
+               AND t.driverId = :driverId
+               AND t.status = 'ACTIVE'
+            """)
+    boolean existsActiveTripForDriver(
+            @Param("companyId") UUID companyId,
+            @Param("driverId") UUID driverId
+    );
 }

@@ -15,6 +15,7 @@ import com.ridealert.device.domain.Device;
 import com.ridealert.device.domain.DeviceRepository;
 import com.ridealert.driver.domain.Driver;
 import com.ridealert.driver.domain.DriverRepository;
+import com.ridealert.trip.domain.TripRepository;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,6 +36,7 @@ public class DriverAndTokenAuthService {
     private final DriverRepository driverRepository;
     private final UserRepository userRepository;
     private final DeviceRepository deviceRepository;
+    private final TripRepository tripRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final RefreshTokenService refreshTokenService;
@@ -47,6 +49,7 @@ public class DriverAndTokenAuthService {
             DriverRepository driverRepository,
             UserRepository userRepository,
             DeviceRepository deviceRepository,
+            TripRepository tripRepository,
             PasswordEncoder passwordEncoder,
             JwtService jwtService,
             RefreshTokenService refreshTokenService,
@@ -57,6 +60,7 @@ public class DriverAndTokenAuthService {
         this.driverRepository = driverRepository;
         this.userRepository = userRepository;
         this.deviceRepository = deviceRepository;
+        this.tripRepository = tripRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
         this.refreshTokenService = refreshTokenService;
@@ -93,8 +97,41 @@ public class DriverAndTokenAuthService {
             throw DomainException.unauthorized("Invalid credentials.");
         }
 
+        // Enforce single active device per driver: allow same-device re-login, block other devices.
+        String trimmedDevice = (request.deviceIdentifier() != null && !request.deviceIdentifier().isBlank())
+                ? request.deviceIdentifier().trim()
+                : null;
+        Device existingDevice = trimmedDevice != null
+                ? deviceRepository.findByCompanyIdAndDeviceIdentifier(driver.getCompanyId(), trimmedDevice).orElse(null)
+                : null;
+
+        List<RefreshToken> activeTokens = refreshTokenService.findActive(RefreshToken.SubjectType.DRIVER, driver.getId());
+        boolean hasOtherDeviceSession = activeTokens.stream().anyMatch(token ->
+                token.getDeviceId() == null
+                        || existingDevice == null
+                        || !token.getDeviceId().equals(existingDevice.getId())
+        );
+
+        if (hasOtherDeviceSession) {
+            boolean onActiveTrip = tripRepository.existsActiveTripForDriver(driver.getCompanyId(), driver.getId());
+            auditService.record(
+                    driver.getCompanyId(), AuditLog.ActorType.DRIVER, driver.getId(),
+                    "DRIVER_LOGIN_CONFLICT", "DRIVER", driver.getId().toString(),
+                    Map.of("activeTrip", onActiveTrip), ipAddress
+            );
+            String message = onActiveTrip
+                    ? "Driver is currently on an active trip on another device. Login blocked to avoid interrupting active monitoring."
+                    : "Driver is already signed in on another device. Sign out there or ask your fleet admin to release the session.";
+            throw DomainException.conflict(message);
+        }
+
+        // Replace any previous token on the same device so only one active session exists.
+        if (!activeTokens.isEmpty()) {
+            refreshTokenService.revokeAll(RefreshToken.SubjectType.DRIVER, driver.getId());
+        }
+
         driver.recordSuccessfulLogin(now);
-        UUID deviceId = upsertDevice(driver, request.deviceIdentifier(), request.appVersion(), now);
+        UUID deviceId = upsertDevice(driver, trimmedDevice, request.appVersion(), now);
 
         AuthenticatedPrincipal principal = new AuthenticatedPrincipal(
                 driver.getId(), driver.getCompanyId(), Role.DRIVER, driver.getEmployeeCode());

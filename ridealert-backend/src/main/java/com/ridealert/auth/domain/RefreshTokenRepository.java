@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -18,6 +19,20 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, UUID
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT rt FROM RefreshToken rt WHERE rt.tokenHash = :tokenHash")
     Optional<RefreshToken> findByTokenHashForUpdate(@Param("tokenHash") String tokenHash);
+
+    @Query("""
+            SELECT rt
+              FROM RefreshToken rt
+             WHERE rt.subjectType = :subjectType
+               AND rt.subjectId = :subjectId
+               AND rt.revokedAt IS NULL
+               AND rt.expiresAt > :now
+            """)
+    List<RefreshToken> findActiveForSubject(
+            @Param("subjectType") RefreshToken.SubjectType subjectType,
+            @Param("subjectId") UUID subjectId,
+            @Param("now") Instant now
+    );
 
     @Modifying
     @Query("""
