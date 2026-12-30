@@ -262,6 +262,7 @@ fun LoginScreen(onLoginSuccess: (String) -> Unit) {
                             errorMessage = when (e) {
                                 is HttpException -> when (e.code()) {
                                     401 -> "Invalid employee code or PIN."
+                                    409 -> parseConflictDetail(e)
                                     429 -> "Too many attempts. Please wait a minute."
                                     else -> "Server error (${e.code()}). Please try again."
                                 }
@@ -290,5 +291,18 @@ fun LoginScreen(onLoginSuccess: (String) -> Unit) {
                 color = Mist
             )
         }
+    }
+}
+
+private fun parseConflictDetail(error: HttpException): String {
+    return try {
+        val body = error.response()?.errorBody()?.string()
+        val detail = body?.let {
+            Regex("\"detail\"\\s*:\\s*\"([^\"]+)\"").find(it)?.groupValues?.get(1)
+        }
+        detail?.takeIf { it.isNotBlank() }
+            ?: "This driver is already signed in on another device. Sign out there or ask your fleet admin to release the session."
+    } catch (_: Exception) {
+        "This driver is already signed in on another device. Sign out there or ask your fleet admin to release the session."
     }
 }

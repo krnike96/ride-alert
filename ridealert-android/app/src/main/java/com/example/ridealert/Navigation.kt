@@ -3,7 +3,11 @@ package com.example.ridealert
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation3.runtime.entryProvider
@@ -20,6 +24,9 @@ import com.example.ridealert.ui.main.MainScreen
 fun MainNavigation() {
     val context = LocalContext.current
     val sessionManager = remember { SessionManager(context) }
+    val monitoringState by FatigueMonitoringService.state.collectAsState()
+    var pendingSessionExpiry by remember { mutableStateOf(false) }
+
     val startDestination = remember {
         if (sessionManager.hasActiveSession()) {
             Main(sessionManager.getDriverId() ?: "")
@@ -31,8 +38,21 @@ fun MainNavigation() {
 
     LaunchedEffect(Unit) {
         ApiClient.sessionExpired.collect {
-            FatigueMonitoringService.stop(context)
             FatigueSyncWorker.cancelAll(context)
+            // Never stop active fatigue monitoring or redirect to Login mid-trip.
+            if (FatigueMonitoringService.state.value.isMonitoring) {
+                pendingSessionExpiry = true
+            } else {
+                FatigueMonitoringService.stop(context)
+                backStack.clear()
+                backStack.add(Login)
+            }
+        }
+    }
+
+    LaunchedEffect(pendingSessionExpiry, monitoringState.isMonitoring) {
+        if (pendingSessionExpiry && !monitoringState.isMonitoring) {
+            pendingSessionExpiry = false
             backStack.clear()
             backStack.add(Login)
         }
